@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: Neo4j
+    type: kniepdennis-neo4j-datasource
+    uid: P981D202C653A291B
+    access: proxy
+    url: ""
+    isDefault: true
+    editable: true
+    jsonData:
+      url: "bolt://neo4j:7687"
+      database: "neo4j"
+      username: "neo4j"
+    secureJsonData:
+      password: "${NEO4J_PASSWORD}"

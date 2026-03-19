@@ -1,0 +1,694 @@
+{
+  "id": null,
+  "uid": "risk-overview",
+  "title": "\ud83d\udee1\ufe0f Risk Overview",
+  "tags": [
+    "risk",
+    "security"
+  ],
+  "timezone": "browser",
+  "refresh": "5m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Total Assets",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (n) WHERE n:EC2Instance OR n:S3Bucket OR n:RDSInstance OR n:LambdaFunction OR n:AWSRole RETURN count(n) AS total",
+          "cypherQuery": "MATCH (n) WHERE n:EC2Instance OR n:S3Bucket OR n:RDSInstance OR n:LambdaFunction OR n:AWSRole RETURN count(n) AS total"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "colorMode": "background",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Total Vulnerabilities",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (v:Vulnerability) RETURN count(v) AS total",
+          "cypherQuery": "MATCH (v:Vulnerability) RETURN count(v) AS total"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "colorMode": "background",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Actively Exploited (CISA KEV)",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (v:Vulnerability) WHERE v.in_cisa_kev = true RETURN count(v) AS total",
+          "cypherQuery": "MATCH (v:Vulnerability) WHERE v.in_cisa_kev = true RETURN count(v) AS total"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "colorMode": "background",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Scan Coverage",
+      "type": "gauge",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a) WHERE a:EC2Instance OR a:S3Bucket OR a:RDSInstance WITH count(a) AS total OPTIONAL MATCH (scanned)-[:HAS_VULNERABILITY]->() WHERE scanned:EC2Instance OR scanned:S3Bucket OR scanned:RDSInstance WITH total, count(DISTINCT scanned) AS scanned_count RETURN CASE WHEN total > 0 THEN toFloat(scanned_count)/total*100 ELSE 0 END AS coverage",
+          "cypherQuery": "MATCH (a) WHERE a:EC2Instance OR a:S3Bucket OR a:RDSInstance WITH count(a) AS total OPTIONAL MATCH (scanned)-[:HAS_VULNERABILITY]->() WHERE scanned:EC2Instance OR scanned:S3Bucket OR scanned:RDSInstance WITH total, count(DISTINCT scanned) AS scanned_count RETURN CASE WHEN total > 0 THEN toFloat(scanned_count)/total*100 ELSE 0 END AS coverage"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "unit": "percent",
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 80
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Average Risk Confidence",
+      "type": "gauge",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH ()-[r:HAS_VULNERABILITY]->() WHERE r.risk_confidence IS NOT NULL RETURN avg(r.risk_confidence) * 100 AS confidence",
+          "cypherQuery": "MATCH ()-[r:HAS_VULNERABILITY]->() WHERE r.risk_confidence IS NOT NULL RETURN avg(r.risk_confidence) * 100 AS confidence"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100,
+          "unit": "percent",
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 75
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Bridge Match Rate",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "OPTIONAL MATCH (m:PipelineMetadata {id: 'bridge'}) RETURN COALESCE(m.match_rate, 0) AS match_rate",
+          "cypherQuery": "OPTIONAL MATCH (m:PipelineMetadata {id: 'bridge'}) RETURN COALESCE(m.match_rate, 0) AS match_rate"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "green",
+                "value": 90
+              }
+            ]
+          }
+        }
+      },
+      "options": {
+        "colorMode": "background"
+      }
+    },
+    {
+      "id": 10,
+      "title": "\ud83d\udd34 Top Risks \u2014 Ranked by Contextual Score",
+      "description": "Vulnerabilities ranked by CONTEXTUAL risk, not just CVSS severity. Score considers exposure, blast radius, exploitability, and data sensitivity.",
+      "type": "table",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL RETURN a.id AS Asset, labels(a)[0] AS Type, COALESCE(v.cve_id, v.title) AS Vulnerability, v.severity AS Severity, r.contextual_risk_score AS Risk_Score, r.risk_exposure AS Exposure, r.risk_blast_radius AS Blast_Radius, r.risk_exploitability AS Exploitability, r.risk_sensitivity AS Data_Sensitivity, r.risk_confidence AS Confidence, COALESCE(v.in_cisa_kev, false) AS Actively_Exploited, v.epss_score AS EPSS ORDER BY r.contextual_risk_score DESC LIMIT 20",
+          "cypherQuery": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL RETURN a.id AS Asset, labels(a)[0] AS Type, COALESCE(v.cve_id, v.title) AS Vulnerability, v.severity AS Severity, r.contextual_risk_score AS Risk_Score, r.risk_exposure AS Exposure, r.risk_blast_radius AS Blast_Radius, r.risk_exploitability AS Exploitability, r.risk_sensitivity AS Data_Sensitivity, r.risk_confidence AS Confidence, COALESCE(v.in_cisa_kev, false) AS Actively_Exploited, v.epss_score AS EPSS ORDER BY r.contextual_risk_score DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risk_Score"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 30
+                    },
+                    {
+                      "color": "orange",
+                      "value": 60
+                    },
+                    {
+                      "color": "red",
+                      "value": 80
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Actively_Exploited"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "true": {
+                        "text": "\ud83d\udd34 YES",
+                        "color": "red"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "false": {
+                        "text": "No",
+                        "color": "green"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 20,
+      "title": "Vulnerabilities by Severity",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (v:Vulnerability) RETURN v.severity AS severity, count(v) AS count ORDER BY count DESC",
+          "cypherQuery": "MATCH (v:Vulnerability) RETURN v.severity AS severity, count(v) AS count ORDER BY count DESC"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "title": "Vulnerabilities by Type",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (v:Vulnerability) RETURN COALESCE(v.type, 'unknown') AS type, count(v) AS count ORDER BY count DESC",
+          "cypherQuery": "MATCH (v:Vulnerability) RETURN COALESCE(v.type, 'unknown') AS type, count(v) AS count ORDER BY count DESC"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "title": "Risk Score Distribution",
+      "type": "barchart",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 14
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH ()-[r:HAS_VULNERABILITY]->() WHERE r.contextual_risk_score IS NOT NULL WITH CASE WHEN r.contextual_risk_score < 20 THEN '0-20 Low' WHEN r.contextual_risk_score < 40 THEN '20-40 Medium-Low' WHEN r.contextual_risk_score < 60 THEN '40-60 Medium' WHEN r.contextual_risk_score < 80 THEN '60-80 High' ELSE '80-100 Critical' END AS risk_band RETURN risk_band, count(*) AS count ORDER BY risk_band",
+          "cypherQuery": "MATCH ()-[r:HAS_VULNERABILITY]->() WHERE r.contextual_risk_score IS NOT NULL WITH CASE WHEN r.contextual_risk_score < 20 THEN '0-20 Low' WHEN r.contextual_risk_score < 40 THEN '20-40 Medium-Low' WHEN r.contextual_risk_score < 60 THEN '40-60 Medium' WHEN r.contextual_risk_score < 80 THEN '60-80 High' ELSE '80-100 Critical' END AS risk_band RETURN risk_band, count(*) AS count ORDER BY risk_band"
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "title": "\ud83d\udd17 Attack Paths \u2014 Internet to Sensitive Data",
+      "description": "Shows how an attacker could chain from an internet-facing vulnerable asset to reach sensitive data stores.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (entry)-[hv:HAS_VULNERABILITY]->(vuln) WHERE COALESCE(entry.publicipaddress, entry.public_ip) IS NOT NULL OPTIONAL MATCH path = (entry)-[*1..4]->(target) WHERE target:S3Bucket OR target:RDSInstance RETURN entry.id AS Entry_Point, COALESCE(entry.publicipaddress, entry.public_ip) AS Public_IP, COALESCE(vuln.cve_id, vuln.title) AS Vulnerability, vuln.severity AS Severity, COALESCE(vuln.in_cisa_kev, false) AS Actively_Exploited, target.id AS Target_Data, labels(target)[0] AS Target_Type, length(path) AS Hops, hv.contextual_risk_score AS Risk_Score ORDER BY hv.contextual_risk_score DESC LIMIT 15",
+          "cypherQuery": "MATCH (entry)-[hv:HAS_VULNERABILITY]->(vuln) WHERE COALESCE(entry.publicipaddress, entry.public_ip) IS NOT NULL OPTIONAL MATCH path = (entry)-[*1..4]->(target) WHERE target:S3Bucket OR target:RDSInstance RETURN entry.id AS Entry_Point, COALESCE(entry.publicipaddress, entry.public_ip) AS Public_IP, COALESCE(vuln.cve_id, vuln.title) AS Vulnerability, vuln.severity AS Severity, COALESCE(vuln.in_cisa_kev, false) AS Actively_Exploited, target.id AS Target_Data, labels(target)[0] AS Target_Type, length(path) AS Hops, hv.contextual_risk_score AS Risk_Score ORDER BY hv.contextual_risk_score DESC LIMIT 15"
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "title": "Assets by Type",
+      "type": "barchart",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 30
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (n) WHERE n:EC2Instance OR n:S3Bucket OR n:RDSInstance OR n:LambdaFunction OR n:AWSRole OR n:EC2SecurityGroup WITH labels(n)[0] AS type RETURN type, count(*) AS count ORDER BY count DESC LIMIT 10",
+          "cypherQuery": "MATCH (n) WHERE n:EC2Instance OR n:S3Bucket OR n:RDSInstance OR n:LambdaFunction OR n:AWSRole OR n:EC2SecurityGroup WITH labels(n)[0] AS type RETURN type, count(*) AS count ORDER BY count DESC LIMIT 10"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "title": "S3 Buckets \u2014 Potential Sensitive Data",
+      "description": "S3 buckets with names suggesting sensitive data. These are blast radius targets.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 30
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (s:S3Bucket) WITH s, CASE WHEN s.id CONTAINS 'prod' OR s.id CONTAINS 'customer' OR s.id CONTAINS 'pii' OR s.id CONTAINS 'payment' OR s.id CONTAINS 'user' OR s.id CONTAINS 'backup' THEN 'SENSITIVE' ELSE 'standard' END AS classification RETURN s.id AS Bucket, classification AS Classification, CASE WHEN exists((s)<-[*1..4]-(:EC2Instance)-[:HAS_VULNERABILITY]->()) THEN '\u26a0\ufe0f Reachable from vulnerable asset' ELSE 'OK' END AS Status ORDER BY classification DESC, s.id LIMIT 20",
+          "cypherQuery": "MATCH (s:S3Bucket) WITH s, CASE WHEN s.id CONTAINS 'prod' OR s.id CONTAINS 'customer' OR s.id CONTAINS 'pii' OR s.id CONTAINS 'payment' OR s.id CONTAINS 'user' OR s.id CONTAINS 'backup' THEN 'SENSITIVE' ELSE 'standard' END AS classification RETURN s.id AS Bucket, classification AS Classification, CASE WHEN exists((s)<-[*1..4]-(:EC2Instance)-[:HAS_VULNERABILITY]->()) THEN '\u26a0\ufe0f Reachable from vulnerable asset' ELSE 'OK' END AS Status ORDER BY classification DESC, s.id LIMIT 20"
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "title": "\u26a0\ufe0f Blind Spots \u2014 Unscanned Assets",
+      "description": "Assets that exist in our environment but have NEVER been scanned. These are unknown risks.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 38
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a) WHERE (a:EC2Instance OR a:S3Bucket OR a:RDSInstance OR a:LambdaFunction) AND NOT exists((a)-[:HAS_VULNERABILITY]->()) RETURN labels(a)[0] AS Type, a.id AS Asset_ID, COALESCE(a.region, 'unknown') AS Region, COALESCE(a.publicipaddress, a.public_ip, 'internal') AS IP ORDER BY Type, a.id LIMIT 30",
+          "cypherQuery": "MATCH (a) WHERE (a:EC2Instance OR a:S3Bucket OR a:RDSInstance OR a:LambdaFunction) AND NOT exists((a)-[:HAS_VULNERABILITY]->()) RETURN labels(a)[0] AS Type, a.id AS Asset_ID, COALESCE(a.region, 'unknown') AS Region, COALESCE(a.publicipaddress, a.public_ip, 'internal') AS IP ORDER BY Type, a.id LIMIT 30"
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "title": "\u26a0\ufe0f Internet-Facing Assets Without Scan",
+      "description": "CRITICAL blind spot: assets with public IPs that have never been scanned.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 38
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a:EC2Instance) WHERE (a.publicipaddress IS NOT NULL OR a.public_ip IS NOT NULL) AND NOT exists((a)-[:HAS_VULNERABILITY]->()) RETURN a.id AS Instance, COALESCE(a.publicipaddress, a.public_ip) AS Public_IP, COALESCE(a.instancetype, 'unknown') AS Type, COALESCE(a.region, 'unknown') AS Region ORDER BY a.id LIMIT 20",
+          "cypherQuery": "MATCH (a:EC2Instance) WHERE (a.publicipaddress IS NOT NULL OR a.public_ip IS NOT NULL) AND NOT exists((a)-[:HAS_VULNERABILITY]->()) RETURN a.id AS Instance, COALESCE(a.publicipaddress, a.public_ip) AS Public_IP, COALESCE(a.instancetype, 'unknown') AS Type, COALESCE(a.region, 'unknown') AS Region ORDER BY a.id LIMIT 20"
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "title": "IAM Roles with Broad Access (Potential Blast Radius)",
+      "description": "IAM roles that can access multiple S3 buckets \u2014 these amplify blast radius if the assuming resource is compromised.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 46
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (role:AWSRole)-[*1..3]->(policy)-[*1..2]->(statement:AWSPolicyStatement) WHERE statement.effect = 'Allow' WITH role, count(DISTINCT statement) AS policy_statements RETURN role.name AS Role, policy_statements AS Policy_Statements, CASE WHEN policy_statements > 20 THEN '\ud83d\udd34 Very Broad' WHEN policy_statements > 10 THEN '\ud83d\udfe1 Broad' ELSE '\ud83d\udfe2 Narrow' END AS Access_Level ORDER BY policy_statements DESC LIMIT 20",
+          "cypherQuery": "MATCH (role:AWSRole)-[*1..3]->(policy)-[*1..2]->(statement:AWSPolicyStatement) WHERE statement.effect = 'Allow' WITH role, count(DISTINCT statement) AS policy_statements RETURN role.name AS Role, policy_statements AS Policy_Statements, CASE WHEN policy_statements > 20 THEN '\ud83d\udd34 Very Broad' WHEN policy_statements > 10 THEN '\ud83d\udfe1 Broad' ELSE '\ufffd\ufffd Narrow' END AS Access_Level ORDER BY policy_statements DESC LIMIT 20"
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "title": "CVSS vs Contextual Risk Score",
+      "description": "Shows how contextual scoring DIFFERS from raw CVSS. This is the core value of the platform \u2014 same CVSS can have very different contextual risk.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL AND v.cvss IS NOT NULL RETURN a.id AS Asset, COALESCE(v.cve_id, v.title) AS Vulnerability, v.cvss AS CVSS_Score, v.severity AS CVSS_Severity, r.contextual_risk_score AS Contextual_Score, r.contextual_risk_score - (v.cvss * 10) AS Score_Difference, CASE WHEN r.contextual_risk_score > (v.cvss * 10) + 10 THEN '\u2b06\ufe0f Higher risk than CVSS suggests' WHEN r.contextual_risk_score < (v.cvss * 10) - 10 THEN '\u2b07\ufe0f Lower risk than CVSS suggests' ELSE '\u2248 Similar to CVSS' END AS Context_Impact ORDER BY abs(r.contextual_risk_score - (v.cvss * 10)) DESC LIMIT 15",
+          "cypherQuery": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL AND v.cvss IS NOT NULL RETURN a.id AS Asset, COALESCE(v.cve_id, v.title) AS Vulnerability, v.cvss AS CVSS_Score, v.severity AS CVSS_Severity, r.contextual_risk_score AS Contextual_Score, r.contextual_risk_score - (v.cvss * 10) AS Score_Difference, CASE WHEN r.contextual_risk_score > (v.cvss * 10) + 10 THEN '\u2b06\ufe0f Higher risk than CVSS suggests' WHEN r.contextual_risk_score < (v.cvss * 10) - 10 THEN '\u2b07\ufe0f Lower risk than CVSS suggests' ELSE '\u2248 Similar to CVSS' END AS Context_Impact ORDER BY abs(r.contextual_risk_score - (v.cvss * 10)) DESC LIMIT 15"
+        }
+      ]
+    },
+    {
+      "id": 90,
+      "title": "🕸️ Asset → Vulnerability Graph",
+      "description": "BloodHound-style attack graph. Nodes = assets (S3/EC2/etc) and vulnerabilities. Edges = HAS_VULNERABILITY relationships colored by contextual risk score. Node size = blast radius exposure. Use the controls to zoom/pan.",
+      "type": "nodeGraph",
+      "gridPos": {
+        "h": 24,
+        "w": 24,
+        "x": 0,
+        "y": 70
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypherQuery": "MATCH (a)-[r:HAS_VULNERABILITY]->(v:Vulnerability) WHERE r.contextual_risk_score IS NOT NULL WITH a, r, v, CASE WHEN r.contextual_risk_score >= 15 THEN 'Critical' WHEN r.contextual_risk_score >= 10 THEN 'High' WHEN r.contextual_risk_score >= 5 THEN 'Medium' ELSE 'Low' END AS riskTier RETURN a, r, v ORDER BY r.contextual_risk_score DESC",
+          "Format": "nodegraph"
+        }
+      ],
+      "options": {
+        "nodes": {
+          "mainStatUnit": "",
+          "secondaryStatUnit": ""
+        }
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "title" },
+            "properties": [
+              { "id": "displayName", "value": "Type" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "detail__id" },
+            "properties": [
+              { "id": "displayName", "value": "Name" }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "detail__severity" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  { "type": "value", "options": { "Critical": { "color": "#e02f44", "index": 0 } } },
+                  { "type": "value", "options": { "High":     { "color": "#ff780a", "index": 1 } } },
+                  { "type": "value", "options": { "Medium":   { "color": "#fade2a", "index": 2 } } },
+                  { "type": "value", "options": { "Low":      { "color": "#73bf69", "index": 3 } } }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "detail__contextual_risk_score" },
+            "properties": [
+              { "id": "displayName", "value": "Risk Score" },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-RdYlGn",
+                  "fixedColor": "red",
+                  "seriesBy": "last"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "#73bf69", "value": null },
+                    { "color": "#fade2a", "value": 5 },
+                    { "color": "#ff780a", "value": 10 },
+                    { "color": "#e02f44", "value": 15 }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "arc__risk_base" },
+            "properties": [
+              { "id": "displayName", "value": "Base Severity" },
+              { "id": "color", "value": { "fixedColor": "#5794F2", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "arc__risk_exposure" },
+            "properties": [
+              { "id": "displayName", "value": "Exposure" },
+              { "id": "color", "value": { "fixedColor": "#FF9830", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "arc__risk_blast_radius" },
+            "properties": [
+              { "id": "displayName", "value": "Blast Radius" },
+              { "id": "color", "value": { "fixedColor": "#E0226E", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "arc__risk_exploitability" },
+            "properties": [
+              { "id": "displayName", "value": "Exploitability" },
+              { "id": "color", "value": { "fixedColor": "#8F3BB8", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "arc__risk_sensitivity" },
+            "properties": [
+              { "id": "displayName", "value": "Data Sensitivity" },
+              { "id": "color", "value": { "fixedColor": "#F2CC0C", "mode": "fixed" } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 80,
+      "title": "Risk Factor Breakdown \u2014 Why Things Are Risky",
+      "description": "For the top risks, shows WHICH factors contribute most. This is the explainability the challenge requires.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 94
+      },
+      "datasource": {"type": "kniepdennis-neo4j-datasource", "uid": "P981D202C653A291B"},
+      "targets": [
+        {
+          "refId": "A",
+          "cypher": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL RETURN a.id AS Asset, COALESCE(v.cve_id, v.title) AS Vulnerability, r.contextual_risk_score AS Total_Score, r.risk_base AS Base_Severity, r.risk_exposure AS Exposure, r.risk_blast_radius AS Blast_Radius, r.risk_exploitability AS Exploitability, r.risk_sensitivity AS Data_Sensitivity, r.risk_confidence AS Confidence ORDER BY r.contextual_risk_score DESC LIMIT 15",
+          "cypherQuery": "MATCH (a)-[r:HAS_VULNERABILITY]->(v) WHERE r.contextual_risk_score IS NOT NULL RETURN a.id AS Asset, COALESCE(v.cve_id, v.title) AS Vulnerability, r.contextual_risk_score AS Total_Score, r.risk_base AS Base_Severity, r.risk_exposure AS Exposure, r.risk_blast_radius AS Blast_Radius, r.risk_exploitability AS Exploitability, r.risk_sensitivity AS Data_Sensitivity, r.risk_confidence AS Confidence ORDER BY r.contextual_risk_score DESC LIMIT 15"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39
+}

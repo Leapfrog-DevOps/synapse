@@ -1,0 +1,20 @@
+# Cartography configuration for faster dry runs
+# Limits AWS resource discovery to essential services only
+
+# Only sync these AWS resources (much faster than full sync)
+aws-requested-syncs:
+  - ec2:instance
+  - ec2:security_group
+  - ec2:vpc
+  - s3
+  - rds
+  - iam
+  - lambda
+
+# Only scan specific regions (add more as needed)
+aws-regions:
+  - us-east-1
+  - us-west-2
+
+# Use best effort mode (continue even if some resources fail)
+aws-best-effort-mode: true

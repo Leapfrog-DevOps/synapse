@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cloud Risk Platform</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+/* ─── Reset & Fonts ──────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg:        #0d1117;
+  --bg2:       #161b22;
+  --bg3:       #21262d;
+  --border:    #30363d;
+  --text:      #e6edf3;
+  --muted:     #8b949e;
+  --accent:    #58a6ff;
+  --green:     #3fb950;
+  --yellow:    #d29922;
+  --orange:    #f0883e;
+  --red:       #f85149;
+  --purple:    #bc8cff;
+  --teal:      #39d353;
+
+  --node-account: #1f6feb;
+  --node-bucket:  #f0883e;
+  --node-vuln:    #f85149;
+  --node-role:    #bc8cff;
+  --node-principal: #3fb950;
+  --node-gh-repo: #238636;
+  --node-gh-org:  #1f6feb;
+
+  --edge-resource: #30363d;
+  --edge-vuln:     #f85149;
+  --edge-access:   #bc8cff;
+  --edge-trust:    #3fb950;
+}
+
+html, body { height: 100%; font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+
+/* ─── Layout ─────────────────────────────────────────────────────────────────── */
+.app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+/* ─── Header ─────────────────────────────────────────────────────────────────── */
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 24px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.logo { display: flex; align-items: center; gap: 10px; }
+.logo-icon { font-size: 20px; }
+.logo-text { font-size: 16px; font-weight: 700; color: var(--text); }
+.logo-sub  { font-size: 11px; color: var(--muted); font-weight: 400; }
+.last-run  { font-size: 11px; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+/* ─── Service selector ──────────────────────────────────────────────────────── */
+.service-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 20px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+.service-bar-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; margin-right: 4px; }
+.svc-pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 20px;
+  border: 1px solid var(--border); background: var(--bg3);
+  cursor: pointer; font-size: 12px; color: var(--muted);
+  white-space: nowrap; transition: all 0.15s; user-select: none;
+}
+.svc-pill:hover { border-color: var(--accent); color: var(--text); }
+.svc-pill.active { border-color: var(--accent); background: rgba(88,166,255,0.12); color: var(--accent); }
+.svc-pill.unavailable { opacity: 0.4; cursor: default; }
+.svc-pill .svc-count { font-family: 'JetBrains Mono', monospace; font-size: 10px; background: var(--bg); border-radius: 8px; padding: 1px 5px; }
+.svc-pill.active .svc-count { background: rgba(88,166,255,0.2); }
+
+/* ─── Summary bar ─────────────────────────────────────────────────────────────── */
+.summary-bar {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.stat {
+  background: var(--bg2);
+  padding: 14px 20px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-value { font-size: 22px; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+.stat-sub   { font-size: 11px; color: var(--muted); }
+.val-red    { color: var(--red); }
+.val-orange { color: var(--orange); }
+.val-yellow { color: var(--yellow); }
+.val-green  { color: var(--green); }
+.val-blue   { color: var(--accent); }
+.val-purple { color: var(--purple); }
+
+/* ─── Main area ──────────────────────────────────────────────────────────────── */
+.main { display: flex; flex: 1; overflow: hidden; }
+
+/* ─── Sidebar nav ────────────────────────────────────────────────────────────── */
+nav {
+  width: 52px; background: var(--bg2);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: flex-start;
+  padding: 10px 0 16px; gap: 2px; flex-shrink: 0;
+  transition: width 0.22s cubic-bezier(0.4,0,0.2,1);
+  overflow: hidden;
+}
+nav.expanded { width: 210px; }
+.nav-spacer { flex: 1; }
+.nav-toggle {
+  width: 36px; height: 36px; min-width: 36px; border-radius: 8px;
+  border: none; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 15px; margin: 4px 8px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s; flex-shrink: 0;
+}
+.nav-toggle:hover { background: var(--bg3); color: var(--text); }
+.nav-row {
+  display: flex; align-items: center; width: 100%; padding: 0 8px;
+}
+.nav-btn {
+  width: 36px; height: 36px; min-width: 36px; border-radius: 8px;
+  border: none; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s; flex-shrink: 0;
+}
+.nav-btn:hover  { background: var(--bg3); color: var(--text); }
+.nav-btn.active { background: rgba(88,166,255,0.18); color: var(--accent); }
+.nav-label {
+  font-size: 12px; font-weight: 500; color: var(--muted);
+  white-space: nowrap; opacity: 0; transition: opacity 0.18s 0.06s;
+  margin-left: 8px; user-select: none; pointer-events: none;
+}
+nav.expanded .nav-label { opacity: 1; pointer-events: auto; }
+.nav-row:has(.nav-btn.active) .nav-label { color: var(--accent); }
+.nav-divider-line { display: block; height: 1px; background: var(--border); margin: 6px 8px; min-width: calc(100% - 16px); }
+
+/* ─── Content panels ─────────────────────────────────────────────────────────── */
+.content { flex: 1; overflow: hidden; position: relative; }
+.panel { position: absolute; inset: 0; display: none; overflow: auto; padding: 20px; }
+.panel.active { display: block; }
+#panel-graph { padding: 0; overflow: hidden; }
+
+/* ─── Graph panel ────────────────────────────────────────────────────────────── */
+#graph-container { width: 100%; height: 100%; position: relative; }
+#graph-svg { width: 100%; height: 100%; }
+
+.graph-legend {
+  position: absolute; bottom: 20px; left: 20px;
+  background: rgba(22,27,34,0.92); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 7px;
+  backdrop-filter: blur(8px);
+  min-width: 180px;
+  transition: all 0.2s ease;
+}
+.legend-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.legend-toggle-btn {
+  background: none; border: none; color: var(--muted); cursor: pointer;
+  font-size: 11px; padding: 0 2px; line-height: 1;
+  transition: color 0.15s;
+}
+.legend-toggle-btn:hover { color: var(--text); }
+.legend-body { display: flex; flex-direction: column; gap: 7px; overflow: hidden; transition: max-height 0.25s ease, opacity 0.2s ease; max-height: 300px; opacity: 1; }
+.legend-body.collapsed { max-height: 0; opacity: 0; pointer-events: none; }
+.legend-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin-bottom: 2px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); }
+.legend-dot  { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.legend-line { width: 20px; height: 2px; border-radius: 1px; flex-shrink: 0; }
+
+.graph-controls {
+  position: absolute; top: 16px; right: 16px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ctrl-btn {
+  width: 32px; height: 32px; border-radius: 6px;
+  background: var(--bg2); border: 1px solid var(--border);
+  color: var(--text); cursor: pointer; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.15s;
+}
+.ctrl-btn:hover { background: var(--bg3); }
+
+.graph-hint {
+  position: absolute; top: 16px; left: 16px;
+  background: rgba(22,27,34,0.85); border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 12px;
+  font-size: 11px; color: var(--muted);
+  backdrop-filter: blur(8px);
+}
+
+/* Tooltip */
+#tooltip {
+  position: fixed; display: none;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 12px; max-width: 280px; z-index: 100;
+  pointer-events: none; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+#tooltip .tt-title { font-weight: 600; margin-bottom: 4px; color: var(--text); }
+#tooltip .tt-row   { display: flex; justify-content: space-between; gap: 16px; margin-top: 3px; color: var(--muted); }
+#tooltip .tt-row span:last-child { color: var(--text); font-family: 'JetBrains Mono', monospace; }
+
+/* ─── Section header ─────────────────────────────────────────────────────────── */
+.section-header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.section-title { font-size: 16px; font-weight: 600; }
+.badge {
+  font-size: 11px; font-family: 'JetBrains Mono', monospace;
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 10px; padding: 2px 8px; color: var(--muted);
+}
+
+/* ─── Risk table ─────────────────────────────────────────────────────────────── */
+.risk-table-wrap { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+table { width: 100%; border-collapse: collapse; }
+thead { background: var(--bg3); }
+th { padding: 10px 14px; text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; border-bottom: 1px solid var(--border); }
+td { padding: 11px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: var(--bg3); }
+
+.score-bar { display: flex; align-items: center; gap: 8px; }
+.score-num { font-family: 'JetBrains Mono', monospace; font-weight: 600; min-width: 36px; }
+.bar-track { flex: 1; height: 4px; background: var(--bg3); border-radius: 2px; min-width: 60px; }
+.bar-fill  { height: 4px; border-radius: 2px; }
+
+.factor-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip { font-size: 10px; font-family: 'JetBrains Mono', monospace; background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; color: var(--muted); }
+.chip span { color: var(--text); }
+
+.sev-badge {
+  font-size: 10px; font-weight: 600; border-radius: 4px;
+  padding: 2px 7px; text-transform: uppercase; font-family: 'JetBrains Mono', monospace;
+}
+.sev-Critical { background: rgba(248,81,73,0.15); color: var(--red); border: 1px solid rgba(248,81,73,0.3); }
+.sev-High     { background: rgba(240,136,62,0.15); color: var(--orange); border: 1px solid rgba(240,136,62,0.3); }
+.sev-Medium   { background: rgba(210,153,34,0.15); color: var(--yellow); border: 1px solid rgba(210,153,34,0.3); }
+.sev-Low      { background: rgba(63,185,80,0.15);  color: var(--green);  border: 1px solid rgba(63,185,80,0.3); }
+
+.asset-name { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--accent); }
+
+/* ─── IAM panel ──────────────────────────────────────────────────────────────── */
+.iam-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.iam-row {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 14px 16px;
+  display: grid; grid-template-columns: 1fr auto;
+  align-items: center; gap: 12px;
+  transition: border-color 0.15s;
+}
+.iam-row:hover { border-color: var(--purple); }
+.iam-name { font-weight: 500; font-size: 13px; margin-bottom: 4px; }
+.iam-id   { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); word-break: break-all; }
+.iam-right { text-align: right; flex-shrink: 0; }
+.iam-count { font-size: 28px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: var(--purple); }
+.iam-label { font-size: 10px; color: var(--muted); }
+.iam-trust { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.trust-tag { background: rgba(63,185,80,0.12); border: 1px solid rgba(63,185,80,0.25); border-radius: 3px; padding: 1px 5px; color: var(--green); font-size: 10px; font-family: 'JetBrains Mono', monospace; margin-right: 3px; }
+
+/* ─── Coverage panel ─────────────────────────────────────────────────────────── */
+.coverage-top { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.coverage-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 20px; }
+.coverage-card-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 12px; }
+.big-percent { font-size: 48px; font-weight: 800; font-family: 'JetBrains Mono', monospace; margin-bottom: 6px; }
+.progress-track { height: 8px; background: var(--bg3); border-radius: 4px; margin: 10px 0; overflow: hidden; }
+.progress-fill  { height: 100%; border-radius: 4px; transition: width 1s ease; }
+.coverage-detail { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.coverage-detail span { color: var(--text); font-family: 'JetBrains Mono', monospace; }
+
+.bucket-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.bucket-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 10px 12px;
+  display: flex; align-items: center; gap: 10px;
+  transition: border-color 0.15s;
+}
+.bucket-card.scanned  { border-left: 3px solid var(--orange); }
+.bucket-card.blind    { border-left: 3px solid var(--border); }
+.bucket-card.critical { border-left: 3px solid var(--red); }
+.bucket-card:hover    { border-color: var(--accent); }
+.bucket-icon { font-size: 16px; flex-shrink: 0; }
+.bucket-info { flex: 1; min-width: 0; }
+.bucket-name { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bucket-vuln { font-size: 10px; color: var(--muted); margin-top: 2px; }
+.bucket-score { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+
+/* scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* pipeline */
+.pipeline-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.pcard-header { display: flex; align-items: center; gap: 12px; }
+.pcard-title  { font-size: 14px; font-weight: 600; }
+.pcard-sub    { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.pcard-checks { display: flex; flex-direction: column; gap: 6px; }
+.pcard-actions { display: flex; gap: 8px; }
+
+.check-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; padding: 4px 0;
+}
+.check-row.ok   { color: var(--green); }
+.check-row.fail { color: var(--muted); }
+.check-icon { font-size: 13px; width: 16px; text-align: center; flex-shrink: 0; }
+
+.pipeline-btn {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg3);
+  color: var(--text); cursor: pointer; font-size: 12px; font-weight: 500;
+  transition: all 0.15s; white-space: nowrap;
+}
+.pipeline-btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(88,166,255,0.1); }
+.pipeline-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.pipeline-btn.running { border-color: var(--yellow); color: var(--yellow); }
+.pipeline-btn.done    { border-color: var(--green);  color: var(--green); }
+.pipeline-btn.error   { border-color: var(--red);    color: var(--red); }
+
+.step-row {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12px; font-family: 'JetBrains Mono', monospace;
+  padding: 4px 0; color: var(--muted);
+}
+.step-row.active { color: var(--yellow); }
+.step-row.done   { color: var(--green); }
+.step-row.error  { color: var(--red); }
+.step-icon { width: 16px; text-align: center; }
+
+#pipeline-log {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; font-size: 11px; font-family: 'JetBrains Mono', monospace;
+  color: var(--muted); max-height: 380px; overflow-y: auto;
+  white-space: pre-wrap; word-break: break-all; line-height: 1.6;
+}
+
+/* loading */
+.loading { display: flex; align-items: center; justify-content: center; height: 200px; color: var(--muted); gap: 10px; font-size: 13px; }
+.spinner { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* repo filter bar in graph panel */
+#repo-filter-bar {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 10; display: none; align-items: center; gap: 8px;
+  background: rgba(22,27,34,0.92); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 12px;
+  backdrop-filter: blur(8px); white-space: nowrap;
+}
+#repo-filter-bar label { font-size: 11px; color: var(--muted); }
+#repo-select {
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--text); border-radius: 4px;
+  font-size: 12px; padding: 3px 8px;
+  font-family: 'JetBrains Mono', monospace; cursor: pointer;
+}
+#repo-select:focus { outline: none; border-color: var(--accent); }
+
+/* repo input in pipeline card */
+.repo-input-row { display: flex; align-items: center; gap: 8px; }
+.repo-input-row label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.repo-input {
+  flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px; padding: 5px 10px;
+  font-size: 12px; color: var(--text);
+  font-family: 'JetBrains Mono', monospace; outline: none;
+}
+.repo-input:focus { border-color: var(--accent); }
+.repo-input::placeholder { color: var(--muted); }
+
+/* error */
+.error-box { background: rgba(248,81,73,0.08); border: 1px solid rgba(248,81,73,0.3); border-radius: 8px; padding: 14px 16px; color: var(--red); font-size: 13px; }
+
+/* settings */
+.settings-group { display: flex; flex-direction: column; gap: 12px; }
+.settings-field  { display: flex; align-items: center; gap: 10px; }
+.settings-label  { width: 170px; flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.settings-input  {
+  flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px; padding: 6px 10px;
+  font-size: 12px; color: var(--text);
+  font-family: 'JetBrains Mono', monospace; outline: none;
+}
+.settings-input:focus { border-color: var(--accent); }
+.settings-input::placeholder { color: var(--muted); }
+.settings-hint { font-size: 11px; color: var(--muted); margin-top: 4px; margin-left: 180px; }
+/* ─── Synapse Assistant Panel ───────────────────────────────────────────────── */
+.assistant-header {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 20px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--border);
+}
+.assistant-avatar {
+  width: 42px; height: 42px; border-radius: 10px;
+  background: linear-gradient(135deg, #1f6feb 0%, #58a6ff 100%);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px; flex-shrink: 0;
+  box-shadow: 0 0 16px rgba(88,166,255,0.35);
+}
+.assistant-title { font-size: 16px; font-weight: 700; color: var(--text); }
+.assistant-sub   { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.assistant-status-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--green); box-shadow: 0 0 6px var(--green);
+  animation: pulse-dot 2s infinite;
+}
+@keyframes pulse-dot {
+  0%,100% { opacity:1; } 50% { opacity:0.4; }
+}
+
+/* Animated placeholder textarea wrapper */
+.query-textarea-wrap { position: relative; }
+.query-placeholder-anim {
+  position: absolute; top: 10px; left: 12px; right: 12px;
+  pointer-events: none; font-size: 13px; color: var(--muted);
+  font-family: 'Inter', sans-serif; line-height: 1.6;
+  white-space: nowrap; overflow: hidden;
+  opacity: 1; transition: opacity 0.4s;
+}
+.query-placeholder-anim.fade { opacity: 0; }
+.query-textarea-wrap textarea:not(:placeholder-shown) + .query-placeholder-anim,
+.query-textarea-wrap textarea:focus + .query-placeholder-anim { opacity: 0 !important; }
+
+.query-area {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; margin-bottom: 20px;
+}
+.query-area-label {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
+  color: var(--muted); margin-bottom: 8px;
+}
+.query-textarea {
+  width: 100%; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 6px; padding: 10px 12px;
+  font-size: 13px; color: var(--text); font-family: 'Inter', sans-serif;
+  resize: vertical; min-height: 72px; outline: none;
+  transition: border-color 0.15s;
+}
+.query-textarea:focus { border-color: var(--accent); }
+.query-textarea::placeholder { color: var(--muted); }
+.query-actions {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 10px;
+}
+.query-examples {
+  display: flex; gap: 6px; flex-wrap: wrap; flex: 1;
+}
+.query-example {
+  font-size: 10px; color: var(--muted); background: var(--bg3);
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 3px 9px; cursor: pointer; transition: all 0.15s;
+  white-space: nowrap;
+}
+.query-example:hover { border-color: var(--accent); color: var(--accent); }
+.submit-btn {
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 18px; border-radius: 6px;
+  background: linear-gradient(135deg, #1f6feb, #58a6ff);
+  border: none; color: #fff; cursor: pointer;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+  transition: opacity 0.15s; box-shadow: 0 2px 10px rgba(88,166,255,0.3);
+}
+.submit-btn:hover:not(:disabled) { opacity: 0.88; }
+.submit-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Report output */
+.report-container {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden;
+}
+.report-topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; border-bottom: 1px solid var(--border);
+  background: var(--bg3);
+}
+.mode-badge {
+  font-size: 10px; font-weight: 700; border-radius: 4px;
+  padding: 2px 8px; text-transform: uppercase;
+  font-family: 'JetBrains Mono', monospace; letter-spacing: 0.4px;
+}
+.mode-data     { background: rgba(88,166,255,0.15); color: var(--accent);  border: 1px solid rgba(88,166,255,0.3); }
+.mode-advisory { background: rgba(188,140,255,0.15); color: var(--purple); border: 1px solid rgba(188,140,255,0.3); }
+.mode-mixed    { background: rgba(210,153,34,0.15);  color: var(--yellow); border: 1px solid rgba(210,153,34,0.3); }
+.mode-error    { background: rgba(248,81,73,0.15);  color: var(--red);    border: 1px solid rgba(248,81,73,0.3); }
+.conf-badge {
+  font-size: 10px; font-family: 'JetBrains Mono', monospace;
+  color: var(--muted); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 4px; padding: 2px 8px;
+}
+.report-topbar-title {
+  font-size: 12px; font-weight: 600; color: var(--text); flex: 1;
+}
+.report-body {
+  padding: 20px; font-size: 13px; line-height: 1.7;
+  color: var(--text); max-height: 62vh; overflow-y: auto;
+}
+.report-body h2 {
+  font-size: 13px; font-weight: 700; color: var(--accent);
+  margin: 20px 0 8px; padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.report-body h2:first-child { margin-top: 0; }
+.report-body table {
+  width: 100%; border-collapse: collapse;
+  font-size: 12px; margin: 8px 0;
+}
+.report-body th {
+  background: var(--bg3); padding: 7px 10px;
+  text-align: left; font-size: 10px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.4px;
+  border-bottom: 1px solid var(--border);
+}
+.report-body td {
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.report-body tr:last-child td { border-bottom: none; }
+.report-body tr:hover td { background: var(--bg3); }
+.report-body p { margin: 6px 0; }
+.report-body ul, .report-body ol { padding-left: 18px; margin: 4px 0; }
+.report-body li { margin: 3px 0; }
+.report-body code {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 3px; padding: 1px 5px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px;
+}
+.report-body strong { color: var(--text); font-weight: 600; }
+.report-body blockquote {
+  border-left: 3px solid var(--accent); padding: 6px 12px;
+  margin: 8px 0; background: rgba(88,166,255,0.06); border-radius: 0 4px 4px 0;
+  font-size: 12px; color: var(--muted);
+}
+.report-body hr {
+  border: none; border-top: 1px solid var(--border); margin: 16px 0;
+}
+.report-placeholder {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: 48px 24px; gap: 12px;
+  color: var(--muted); font-size: 13px; text-align: center;
+}
+.report-placeholder-icon { font-size: 40px; opacity: 0.35; }
+.report-loading {
+  display: flex; align-items: center; gap: 12px;
+  padding: 32px 20px; color: var(--muted); font-size: 13px;
+}
+.assistant-spinner {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite; flex-shrink: 0;
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <span class="logo-icon">🔐</span>
+      <div>
+        <div class="logo-text">Cloud Risk Platform</div>
+        <div class="logo-sub">DefectDojo tells you WHAT's wrong. We tell you WHY it matters.</div>
+      </div>
+    </div>
+    <div class="last-run" id="last-run">Loading...</div>
+  </header>
+
+  <!-- Service selector -->
+  <div class="service-bar" id="service-bar">
+    <span class="service-bar-label">Source</span>
+    <div class="svc-pill active" data-service="all">
+      <span>🌐</span><span>All</span>
+    </div>
+  </div>
+
+  <!-- Summary bar -->
+  <div class="summary-bar" id="summary-bar">
+    <div class="stat"><div class="stat-label">Total Assets</div><div class="stat-value val-blue" id="s-assets">—</div><div class="stat-sub">S3 buckets</div></div>
+    <div class="stat"><div class="stat-label">Vulnerabilities</div><div class="stat-value val-red" id="s-vulns">—</div><div class="stat-sub">unique findings</div></div>
+    <div class="stat"><div class="stat-label">Max Risk Score</div><div class="stat-value val-red" id="s-maxscore">—</div><div class="stat-sub">contextual score</div></div>
+    <div class="stat"><div class="stat-label">Avg Risk Score</div><div class="stat-value val-orange" id="s-avgscore">—</div><div class="stat-sub">across findings</div></div>
+    <div class="stat"><div class="stat-label">Coverage</div><div class="stat-value val-yellow" id="s-coverage">—</div><div class="stat-sub" id="s-coverage-sub">of assets scanned</div></div>
+    <div class="stat"><div class="stat-label">IAM Roles</div><div class="stat-value val-purple" id="s-iam">—</div><div class="stat-sub">in graph</div></div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Nav -->
+    <nav id="main-nav">
+      <!-- Toggle button: collapses or expands the sidebar -->
+      <button class="nav-toggle" id="nav-toggle-btn" title="Toggle sidebar" onclick="toggleNav()">☰</button>
+      <span class="nav-divider-line"></span>
+
+      <div class="nav-row">
+        <button class="nav-btn active" data-panel="graph"    title="Attack Graph">🕸</button>
+        <span class="nav-label">Attack Graph</span>
+      </div>
+      <span class="nav-divider-line"></span>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="risks"    title="Top Risks">🎯</button>
+        <span class="nav-label">Top Risks</span>
+      </div>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="iam"      title="IAM Blast Radius">🔑</button>
+        <span class="nav-label">IAM Blast Radius</span>
+      </div>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="coverage" title="Coverage">📊</button>
+        <span class="nav-label">Coverage</span>
+      </div>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="pipeline" title="Run Pipeline">▶</button>
+        <span class="nav-label">Run Pipeline</span>
+      </div>
+      <span class="nav-divider-line"></span>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="settings" title="Account Setup">⚙</button>
+        <span class="nav-label">Account Setup</span>
+      </div>
+
+      <!-- Spacer pushes assistant to the bottom -->
+      <div class="nav-spacer"></div>
+      <span class="nav-divider-line"></span>
+      <div class="nav-row">
+        <button class="nav-btn"        data-panel="assistant" title="Synapse Assistant">🧠</button>
+        <span class="nav-label">Synapse Assistant</span>
+      </div>
+    </nav>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- Graph Panel -->
+      <div id="panel-graph" class="panel active">
+        <div id="graph-container">
+          <svg id="graph-svg"></svg>
+          <div class="graph-hint">Drag nodes • Scroll to zoom • Hover for details</div>
+          <!-- Repo filter — shown only when GitHub service is selected -->
+          <div id="repo-filter-bar">
+            <label for="repo-select">🐙 Repository:</label>
+            <select id="repo-select" onchange="selectRepo(this.value)">
+              <option value="">All repositories</option>
+            </select>
+          </div>
+          <div class="graph-controls">
+            <button class="ctrl-btn" id="btn-reset" title="Reset view">⌂</button>
+            <button class="ctrl-btn" id="btn-zoom-in" title="Zoom in">+</button>
+            <button class="ctrl-btn" id="btn-zoom-out" title="Zoom out">−</button>
+          </div>
+          <div class="graph-legend" id="graph-legend">
+            <div class="legend-header">
+              <span style="font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;">Legend</span>
+              <button class="legend-toggle-btn" id="legend-toggle-btn" onclick="toggleLegend()" title="Toggle legend">▾</button>
+            </div>
+            <div class="legend-body" id="legend-body">
+              <div class="legend-title">Node Types</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-account)"></div> AWS Account</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-bucket)"></div> S3 Bucket</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-role)"></div> IAM Role</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-principal)"></div> Principal</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-gh-repo)"></div> GitHub Repo</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--node-gh-org)"></div> GitHub Org</div>
+              <div class="legend-title" style="margin-top:6px">Vulnerability Severity</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div> 💀 Critical</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--orange)"></div> ⚡ High</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--yellow)"></div> ⚠ Medium</div>
+              <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div> ℹ Low</div>
+              <div class="legend-title" style="margin-top:6px">Edge Types</div>
+              <div class="legend-item"><div class="legend-line" style="background:var(--edge-resource)"></div> RESOURCE</div>
+              <div class="legend-item"><div class="legend-line" style="background:var(--edge-vuln)"></div> HAS_VULNERABILITY</div>
+              <div class="legend-item"><div class="legend-line" style="background:var(--edge-access)"></div> CAN_ACCESS (IAM)</div>
+              <div class="legend-item"><div class="legend-line" style="background:var(--edge-trust)"></div> TRUSTS</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Risks Panel -->
+      <div id="panel-risks" class="panel">
+        <div class="section-header">
+          <div class="section-title">Top Risk Findings</div>
+          <div class="badge" id="risk-count">—</div>
+        </div>
+        <div id="risks-content"><div class="loading"><div class="spinner"></div> Loading findings...</div></div>
+      </div>
+
+      <!-- IAM Panel -->
+      <div id="panel-iam" class="panel">
+        <div class="section-header">
+          <div class="section-title">IAM Blast Radius</div>
+          <div class="badge">Allow statements per role</div>
+        </div>
+        <div style="color:var(--muted);font-size:12px;margin-bottom:16px;">Roles with the most Allow policy statements represent the largest blast radius if compromised.</div>
+        <div id="iam-content"><div class="loading"><div class="spinner"></div> Loading IAM data...</div></div>
+      </div>
+
+      <!-- Coverage Panel -->
+      <div id="panel-coverage" class="panel">
+        <div class="section-header">
+          <div class="section-title">Coverage & Blind Spots</div>
+          <div class="badge" id="coverage-badge">—</div>
+        </div>
+        <div id="coverage-content"><div class="loading"><div class="spinner"></div> Loading coverage data...</div></div>
+      </div>
+
+      <!-- Pipeline Panel -->
+      <div id="panel-pipeline" class="panel">
+        <div class="section-header">
+          <div class="section-title">Run Pipeline</div>
+          <div class="badge" id="pipeline-status-badge">idle</div>
+        </div>
+
+        <!-- Pipeline cards -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+
+          <!-- AWS card -->
+          <div class="pipeline-card" id="card-aws">
+            <div class="pcard-header">
+              <span style="font-size:20px">&#9729;&#65039;</span>
+              <div>
+                <div class="pcard-title">AWS Pipeline</div>
+                <div class="pcard-sub">Prowler &#8594; DefectDojo &#8594; Neo4j &#8594; Score</div>
+              </div>
+            </div>
+            <div class="pcard-checks" id="checks-aws"><div class="loading" style="height:60px"><div class="spinner"></div></div></div>
+            <div class="pcard-actions">
+              <button class="pipeline-btn" id="btn-scan-aws" onclick="runScan('aws')" disabled>&#128269; Run Prowler Scan</button>
+              <button class="pipeline-btn" id="btn-run-aws"  onclick="runPipeline('aws')" disabled>&#9654; Run Pipeline</button>
+            </div>
+          </div>
+
+          <!-- GitHub card -->
+          <div class="pipeline-card" id="card-github">
+            <div class="pcard-header">
+              <span style="font-size:20px">&#128025;</span>
+              <div>
+                <div class="pcard-title">GitHub Pipeline</div>
+                <div class="pcard-sub">Prowler &#8594; DefectDojo &#8594; Neo4j &#8594; Score</div>
+              </div>
+            </div>
+            <div class="repo-input-row">
+              <label for="github-repo-input">Repository:</label>
+              <input type="text" id="github-repo-input" class="repo-input"
+                     placeholder="owner/repo (leave blank to scan all)">
+            </div>
+            <div class="pcard-checks" id="checks-github"><div class="loading" style="height:60px"><div class="spinner"></div></div></div>
+            <div class="pcard-actions">
+              <button class="pipeline-btn" id="btn-scan-github" onclick="runScan('github')" disabled>&#128269; Run Prowler Scan</button>
+              <button class="pipeline-btn" id="btn-run-github"  onclick="runPipeline('github')" disabled>&#9654; Run Pipeline</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Cartography card — full width -->
+        <div class="pipeline-card" id="card-cartography" style="margin-bottom:20px;">
+          <div class="pcard-header">
+            <span style="font-size:20px">&#128269;</span>
+            <div>
+              <div class="pcard-title">Cartography — Asset Discovery</div>
+              <div class="pcard-sub">Sync AWS assets (S3, EC2, IAM, RDS, Lambda) directly into Neo4j</div>
+            </div>
+          </div>
+          <div class="pcard-checks" id="checks-cartography"><div class="loading" style="height:60px"><div class="spinner"></div></div></div>
+          <div class="pcard-actions">
+            <button class="pipeline-btn" id="btn-run-cartography" onclick="runCartography()" disabled>&#9654; Run Cartography</button>
+            <span style="font-size:11px;color:var(--muted);margin-left:4px;">Discovers cloud assets — run before pipelines for best results</span>
+          </div>
+        </div>
+
+        <!-- Steps + log (shared) -->
+        <div id="pipeline-steps" style="display:none;margin-bottom:16px;">
+          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">Steps</div>
+          <div id="steps-list" style="display:flex;flex-direction:column;gap:4px;"></div>
+        </div>
+        <div id="pipeline-log-wrap" style="display:none;">
+          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">Live Log</div>
+          <pre id="pipeline-log"></pre>
+        </div>
+      </div>
+
+      <!-- Settings Panel -->
+      <div id="panel-settings" class="panel">
+        <div class="section-header">
+          <div class="section-title">Account Setup</div>
+          <div class="badge">Configure AWS &amp; GitHub credentials</div>
+        </div>
+
+        <div style="max-width:640px">
+
+          <!-- AWS -->
+          <div class="pipeline-card" style="margin-bottom:16px">
+            <div class="pcard-header">
+              <span style="font-size:20px">&#9729;&#65039;</span>
+              <div>
+                <div class="pcard-title">AWS Configuration</div>
+                <div class="pcard-sub">Required for Prowler scans and Cartography asset discovery</div>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-aws-key-id">Access Key ID:</label>
+                <input type="text" id="cfg-aws-key-id" class="settings-input" placeholder="AKIA…">
+                <div class="settings-hint" id="cfg-aws-key-hint"></div>
+              </div>
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-aws-secret">Secret Access Key:</label>
+                <input type="password" id="cfg-aws-secret" class="settings-input" placeholder="leave blank to keep existing">
+                <div class="settings-hint" id="cfg-aws-secret-hint"></div>
+              </div>
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-aws-session">Session Token:</label>
+                <input type="password" id="cfg-aws-session" class="settings-input" placeholder="optional — for temporary credentials">
+                <div class="settings-hint" id="cfg-aws-session-hint"></div>
+              </div>
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-aws-account">AWS Account ID:</label>
+                <input type="text" id="cfg-aws-account" class="settings-input" placeholder="12-digit account ID">
+              </div>
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-aws-region">AWS Region:</label>
+                <input type="text" id="cfg-aws-region" class="settings-input" placeholder="e.g. us-east-1">
+              </div>
+            </div>
+          </div>
+
+          <!-- GitHub -->
+          <div class="pipeline-card" style="margin-bottom:16px">
+            <div class="pcard-header">
+              <span style="font-size:20px">&#128025;</span>
+              <div>
+                <div class="pcard-title">GitHub Configuration</div>
+                <div class="pcard-sub">Required for Prowler GitHub scans (repo + read:org scopes)</div>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-github-token">GitHub Token:</label>
+                <input type="password" id="cfg-github-token" class="settings-input" placeholder="ghp_… (leave blank to keep existing)">
+              </div>
+              <div class="settings-hint" id="cfg-github-token-hint"></div>
+            </div>
+          </div>
+
+          <!-- DefectDojo -->
+          <div class="pipeline-card" style="margin-bottom:20px">
+            <div class="pcard-header">
+              <span style="font-size:20px">&#128737;&#65039;</span>
+              <div>
+                <div class="pcard-title">DefectDojo</div>
+                <div class="pcard-sub">API token — obtain from DefectDojo &#8594; Admin &#8594; API Token</div>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="settings-field">
+                <label class="settings-label" for="cfg-dojo-token">API Token:</label>
+                <input type="password" id="cfg-dojo-token" class="settings-input" placeholder="Paste token here (leave blank to keep existing)">
+              </div>
+              <div class="settings-hint" id="cfg-dojo-token-hint"></div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;align-items:center">
+            <button class="pipeline-btn" onclick="saveConfig()" id="btn-save-config">&#128190; Save Configuration</button>
+            <button class="pipeline-btn" onclick="resetDatabase()" id="btn-reset-db" style="background:var(--red);border-color:var(--red);">&#128465; Reset Database</button>
+            <span id="config-save-status" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+          <p style="font-size:11px;color:var(--muted);margin-top:12px;">
+            Values are saved to the runner&#39;s <code style="font-family:monospace">.env</code> file and applied to the runner process immediately. Sub-processes (pipelines) will pick up the new values on their next run without requiring a restart.
+          </p>
+
+        </div>
+      </div>
+
+      <!-- Synapse Assistant Panel -->
+      <div id="panel-assistant" class="panel">
+        <div class="assistant-header">
+          <div class="assistant-avatar">🛡</div>
+          <div>
+            <div class="assistant-title">Synapse Assistant</div>
+            <div class="assistant-sub">Security intelligence · Context-aware analysis</div>
+          </div>
+          <div style="flex:1"></div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)">
+            <div class="assistant-status-dot"></div> Online
+          </div>
+        </div>
+
+        <!-- Query Input -->
+        <div class="query-area">
+          <div class="query-area-label">Security Intelligence Query</div>
+          <!-- Animated placeholder wrapper -->
+          <div class="query-textarea-wrap">
+            <textarea id="assistant-query" class="query-textarea"
+              placeholder=""
+              spellcheck="false"></textarea>
+            <div class="query-placeholder-anim" id="query-placeholder-anim"></div>
+          </div>
+          <div class="query-actions">
+            <div class="query-examples">
+              <span class="query-example" onclick="fillQuery('Show all critical assets')">Critical assets</span>
+              <span class="query-example" onclick="fillQuery('List top vulnerabilities by risk score')">Top vulnerabilities</span>
+              <span class="query-example" onclick="fillQuery('How do I fix SSH exposure?')">Fix SSH exposure</span>
+              <span class="query-example" onclick="fillQuery('What is our current security posture?')">Security posture</span>
+              <span class="query-example" onclick="fillQuery('Explain IAM blast radius')">IAM blast radius</span>
+            </div>
+            <button class="submit-btn" id="assistant-submit-btn" onclick="submitAssistantQuery()">
+              <span id="assistant-btn-icon">⚡</span> Analyze
+            </button>
+          </div>
+        </div>
+
+        <!-- Report Output -->
+        <div class="report-container" id="assistant-report-container">
+          <div id="assistant-report-topbar" class="report-topbar" style="display:none">
+            <span class="report-topbar-title">Intelligence Report</span>
+            <span id="assistant-mode-badge" class="mode-badge"></span>
+            <span id="assistant-conf-badge" class="conf-badge"></span>
+          </div>
+          <div id="assistant-report-body" class="report-body">
+            <div class="report-placeholder">
+              <div class="report-placeholder-icon">🧠</div>
+              <div style="font-weight:600;color:var(--text)">Synapse Assistant</div>
+              <div>Submit a query to generate a structured security intelligence report.</div>
+              <div style="font-size:11px;margin-top:4px">Supports English, Nepali, Hindi and more.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- content -->
+  </div><!-- main -->
+</div><!-- app -->
+
+<div id="tooltip"></div>
+
+<script>
+// ─── Active service state ────────────────────────────────────────────────────
+let activeService = 'all';
+let activeRepo = '';   // selected GitHub repo filter ("owner/repo" or "")
+
+function serviceParam() {
+  return activeService === 'all' ? '' : `?service=${activeService}`;
+}
+
+function resetLoadFlags() {
+  graphLoaded = false; risksLoaded = false; iamLoaded = false; coverageLoaded = false;
+}
+
+// ─── Service selector ─────────────────────────────────────────────────────────
+async function loadServices() {
+  let services;
+  try { services = await apiFetch('/api/services'); }
+  catch(e) { return; }
+
+  const bar = document.getElementById('service-bar');
+  // keep the "All" pill, append one per service
+  services.forEach(svc => {
+    const pill = document.createElement('div');
+    pill.className = 'svc-pill' + (svc.available ? '' : ' unavailable');
+    pill.dataset.service = svc.key;
+    pill.innerHTML = `<span>${svc.icon}</span><span>${svc.label}</span><span class="svc-count">${svc.assets}</span>`;
+    if (svc.available) {
+      pill.addEventListener('click', () => selectService(svc.key));
+    }
+    bar.appendChild(pill);
+  });
+
+  // wire the static "All" pill
+  bar.querySelector('[data-service="all"]').addEventListener('click', () => selectService('all'));
+}
+
+function selectService(key) {
+  if (key === activeService) return;
+  activeService = key;
+  activeRepo = '';
+  document.querySelectorAll('.svc-pill').forEach(p => {
+    p.classList.toggle('active', p.dataset.service === key);
+  });
+  // Show/populate the repo filter bar when GitHub is active
+  const repoBar = document.getElementById('repo-filter-bar');
+  if (key === 'github') {
+    repoBar.style.display = 'flex';
+    loadGithubRepos();
+  } else {
+    repoBar.style.display = 'none';
+    // reset dropdown
+    const sel = document.getElementById('repo-select');
+    sel.innerHTML = '<option value="">All repositories</option>';
+  }
+  resetLoadFlags();
+  loadSummary();
+  // reload whichever panel is currently visible
+  const activePanel = document.querySelector('.nav-btn.active')?.dataset.panel;
+  if (activePanel === 'graph')    loadGraph();
+  if (activePanel === 'risks')    loadRisks();
+  if (activePanel === 'iam')      loadIam();
+  if (activePanel === 'coverage') loadCoverage();
+}
+
+// ─── GitHub repo selector ─────────────────────────────────────────────────────
+async function loadGithubRepos() {
+  try {
+    const repos = await fetch('/api/github/repos').then(r => r.json());
+    const sel = document.getElementById('repo-select');
+    sel.innerHTML = '<option value="">All repositories</option>';
+    repos.forEach(r => {
+      const opt = document.createElement('option');
+      opt.value = r.fullname;
+      opt.textContent = r.fullname;
+      if (r.fullname === activeRepo) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  } catch(e) {
+    console.warn('Failed to load GitHub repos:', e);
+  }
+}
+
+function selectRepo(repo) {
+  if (repo === activeRepo) return;
+  activeRepo = repo;
+  resetLoadFlags();
+  loadGraph();
+  const activePanel = document.querySelector('.nav-btn.active')?.dataset.panel;
+  if (activePanel === 'risks')    loadRisks();
+  if (activePanel === 'coverage') loadCoverage();
+}
+
+// ─── Nav ──────────────────────────────────────────────────────────────────────
+function activateNavBtn(btn) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('panel-' + btn.dataset.panel).classList.add('active');
+  if (btn.dataset.panel === 'graph' && !graphLoaded) loadGraph();
+  if (btn.dataset.panel === 'risks'    && !risksLoaded)    loadRisks();
+  if (btn.dataset.panel === 'iam'      && !iamLoaded)      loadIam();
+  if (btn.dataset.panel === 'coverage' && !coverageLoaded) loadCoverage();
+  if (btn.dataset.panel === 'pipeline') loadPreflight();
+  if (btn.dataset.panel === 'settings') loadConfig();
+}
+
+// Allow clicking icon directly
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    activateNavBtn(btn);
+  });
+});
+
+// Allow clicking the entire row (which includes the text label)
+document.querySelectorAll('.nav-row').forEach(row => {
+  row.addEventListener('click', () => {
+    const btn = row.querySelector('.nav-btn');
+    if (btn) activateNavBtn(btn);
+  });
+  row.style.cursor = 'pointer';
+});
+
+// ─── Sidebar toggle ───────────────────────────────────────────────────────────
+function toggleNav() {
+  const nav = document.getElementById('main-nav');
+  const expanded = nav.classList.toggle('expanded');
+  localStorage.setItem('navExpanded', expanded ? '1' : '0');
+}
+// Restore on load
+(function() {
+  if (localStorage.getItem('navExpanded') === '1') {
+    document.getElementById('main-nav').classList.add('expanded');
+  }
+})();
+
+// ─── Legend toggle ─────────────────────────────────────────────────────────────
+function toggleLegend() {
+  const body = document.getElementById('legend-body');
+  const btn  = document.getElementById('legend-toggle-btn');
+  const collapsed = body.classList.toggle('collapsed');
+  btn.textContent = collapsed ? '▸' : '▾';
+  localStorage.setItem('legendCollapsed', collapsed ? '1' : '0');
+}
+// Restore legend state on load
+(function() {
+  if (localStorage.getItem('legendCollapsed') === '1') {
+    const body = document.getElementById('legend-body');
+    const btn  = document.getElementById('legend-toggle-btn');
+    if (body) body.classList.add('collapsed');
+    if (btn)  btn.textContent = '▸';
+  }
+})();
+
+// ─── Rotating placeholder animation ──────────────────────────────────────────
+function initAssistantPlaceholder() {
+  const hints = [
+    'Show all critical assets and their risk scores...',
+    'How do I remediate exposed S3 buckets?',
+    'List top vulnerabilities by EPSS score...',
+    'What is our current IAM blast radius?',
+    'Explain the attack path from this asset...',
+    'Which findings have active exploits in KEV?',
+    'Summarise our overall security posture...',
+    'How can I reduce our maximum risk score?',
+  ];
+  const el   = document.getElementById('query-placeholder-anim');
+  const ta   = document.getElementById('assistant-query');
+  if (!el || !ta) return;
+  let idx = 0;
+  el.textContent = hints[0];
+
+  function next() {
+    el.classList.add('fade');
+    setTimeout(() => {
+      idx = (idx + 1) % hints.length;
+      el.textContent = hints[idx];
+      el.classList.remove('fade');
+    }, 420);
+  }
+  setInterval(next, 3400);
+
+  // hide when user types or focuses
+  ta.addEventListener('input', () => {
+    el.style.opacity = ta.value.trim() ? '0' : '';
+  });
+  ta.addEventListener('focus', () => { el.style.opacity = '0'; });
+  ta.addEventListener('blur',  () => { if (!ta.value.trim()) el.style.opacity = ''; });
+}
+initAssistantPlaceholder();
+
+
+let graphLoaded=false, risksLoaded=false, iamLoaded=false, coverageLoaded=false;
+
+// ─── Fetch helpers ────────────────────────────────────────────────────────────
+async function apiFetch(path) {
+  // append ?service= if not already parameterised
+  const sep = path.includes('?') ? '&' : '?';
+  let url = activeService === 'all' ? path : `${path}${sep}service=${activeService}`;
+  if (activeRepo && activeService === 'github') {
+    url += `&repo=${encodeURIComponent(activeRepo)}`;
+  }
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  return r.json();
+}
+
+function showError(el, msg) {
+  el.innerHTML = `<div class="error-box">⚠ ${msg}</div>`;
+}
+
+// ─── Summary ──────────────────────────────────────────────────────────────────
+async function loadSummary() {
+  try {
+    const d = await apiFetch('/api/summary');
+    document.getElementById('s-assets').textContent   = d.total_buckets ?? '—';
+    document.getElementById('s-vulns').textContent    = d.total_vulns   ?? '—';
+    document.getElementById('s-maxscore').textContent = d.max_score     ?? '—';
+    document.getElementById('s-avgscore').textContent = d.avg_score     ?? '—';
+    document.getElementById('s-iam').textContent      = d.iam_roles     ?? '—';
+
+    const pct = d.coverage_pct ?? null;
+    if (pct != null) {
+      document.getElementById('s-coverage').textContent     = Math.round(pct) + '%';
+      document.getElementById('s-coverage-sub').textContent = `${d.covered_assets}/${d.total_assets} assets evaluated`;
+      const el = document.getElementById('s-coverage');
+      el.className = 'stat-value ' + (pct < 30 ? 'val-red' : pct < 60 ? 'val-yellow' : 'val-green');
+    }
+
+    const now = new Date().toLocaleString();
+    document.getElementById('last-run').textContent = `Last refreshed: ${now}`;
+  } catch(e) {
+    console.warn('summary error', e);
+  }
+}
+
+// ─── Graph (D3 force-directed) ────────────────────────────────────────────────
+async function loadGraph() {
+  graphLoaded = true;
+  const container = document.getElementById('graph-container');
+  const svg = d3.select('#graph-svg');
+  svg.selectAll('*').remove();
+
+  let data;
+  try { data = await apiFetch('/api/graph'); }
+  catch(e) { svg.append('text').attr('x',40).attr('y',40).attr('fill','#f85149').text('Error loading graph: '+e.message); return; }
+
+  const W = container.clientWidth;
+  const H = container.clientHeight;
+
+  // Color + size by type
+  const typeColor = {
+    AWSAccount:          'var(--node-account)',
+    S3Bucket:            'var(--node-bucket)',
+    AWSRole:             'var(--node-role)',
+    AWSPrincipal:        'var(--node-principal)',
+    GitHubRepository:    'var(--node-gh-repo)',
+    GitHubOrganization:  'var(--node-gh-org)',
+  };
+  const vulnSevColor = {
+    Critical: 'var(--red)',
+    High:     'var(--orange)',
+    Medium:   'var(--yellow)',
+    Low:      'var(--green)',
+  };
+  const vulnSevRadius = { Critical: 20, High: 17, Medium: 14, Low: 11 };
+  const typeRadius = {
+    AWSAccount: 22, S3Bucket: 14,
+    AWSRole: 12, AWSPrincipal: 10,
+    GitHubRepository: 14, GitHubOrganization: 20,
+  };
+  function nodeColor(d) {
+    if (d.type === 'Vulnerability') return vulnSevColor[d.severity] || 'var(--node-vuln)';
+    return typeColor[d.type] || '#666';
+  }
+  function nodeRadius(d) {
+    if (d.type === 'Vulnerability') return vulnSevRadius[d.severity] || 14;
+    return typeRadius[d.type] || 12;
+  }
+  const edgeColor = {
+    RESOURCE: '#30363d', HAS_VULNERABILITY: '#f85149',
+    CAN_ACCESS: '#bc8cff', TRUSTS: '#3fb950',
+  };
+
+  // Build lookup maps
+  const nodeById = {};
+  data.nodes.forEach(n => { nodeById[n.id] = n; });
+
+  // Filter to valid edges only
+  const validEdges = data.edges.filter(e => nodeById[e.source] && nodeById[e.target]);
+
+  // ── Zoom/pan ──
+  const zoom = d3.zoom()
+    .scaleExtent([0.1, 4])
+    .on('zoom', (event) => g.attr('transform', event.transform));
+  svg.call(zoom);
+
+  const g = svg.append('g');
+
+  // ── Defs: arrow markers ──
+  const defs = svg.append('defs');
+  ['RESOURCE','HAS_VULNERABILITY','CAN_ACCESS','TRUSTS'].forEach(type => {
+    defs.append('marker')
+      .attr('id', 'arrow-'+type)
+      .attr('viewBox','0 -4 10 8').attr('refX',20).attr('refY',0)
+      .attr('markerWidth',6).attr('markerHeight',6).attr('orient','auto')
+      .append('path').attr('d','M0,-4L10,0L0,4').attr('fill', edgeColor[type] || '#666');
+  });
+
+  // ── Force simulation ──
+  const sim = d3.forceSimulation(data.nodes)
+    .force('link', d3.forceLink(validEdges).id(d => d.id).distance(d => {
+      if (d.type === 'HAS_VULNERABILITY') return 110;
+      if (d.type === 'CAN_ACCESS')        return 130;
+      if (d.type === 'TRUSTS')            return 100;
+      return 90;
+    }))
+    .force('charge', d3.forceManyBody().strength(-280))
+    .force('center', d3.forceCenter(W / 2, H / 2))
+    .force('collision', d3.forceCollide().radius(d => (typeRadius[d.type]||12) + 8));
+
+  // ── Edges ──
+  const link = g.append('g').attr('class', 'links')
+    .selectAll('line')
+    .data(validEdges)
+    .join('line')
+      .attr('stroke', d => edgeColor[d.type] || '#666')
+      .attr('stroke-width', d => d.type === 'HAS_VULNERABILITY' ? 2 : 1)
+      .attr('stroke-opacity', d => d.type === 'HAS_VULNERABILITY' ? 0.8 : 0.4)
+      .attr('marker-end', d => `url(#arrow-${d.type})`);
+
+  // ── Edge score labels ──
+  const edgeLabel = g.append('g').attr('class','edge-labels')
+    .selectAll('text')
+    .data(validEdges.filter(e => e.score != null))
+    .join('text')
+      .attr('fill', d => scoreColor(d.score))
+      .attr('font-size', 9)
+      .attr('font-family', "'JetBrains Mono', monospace")
+      .attr('text-anchor', 'middle')
+      .text(d => d.score?.toFixed(1));
+
+  // ── Nodes ──
+  const node = g.append('g').attr('class', 'nodes')
+    .selectAll('g')
+    .data(data.nodes)
+    .join('g')
+      .attr('class', 'node')
+      .call(d3.drag()
+        .on('start', (event, d) => { if (!event.active) sim.alphaTarget(0.3).restart(); d.fx=d.x; d.fy=d.y; })
+        .on('drag',  (event, d) => { d.fx=event.x; d.fy=event.y; })
+        .on('end',   (event, d) => { if (!event.active) sim.alphaTarget(0); d.fx=null; d.fy=null; }));
+
+  // Circle
+  node.append('circle')
+    .attr('r', d => nodeRadius(d))
+    .attr('fill', d => nodeColor(d))
+    .attr('fill-opacity', 0.85)
+    .attr('stroke', d => d.score ? scoreColor(d.score) : 'rgba(255,255,255,0.15)')
+    .attr('stroke-width', d => d.score ? 2 : 1);
+
+  // Icon text
+  const typeIcon = { AWSAccount:'☁', S3Bucket:'🪣', AWSRole:'🔑', AWSPrincipal:'👤', GitHubRepository:'📦', GitHubOrganization:'🐙' };
+  const vulnSevIcon = { Critical:'💀', High:'⚡', Medium:'⚠', Low:'ℹ' };
+  node.append('text')
+    .attr('text-anchor','middle').attr('dominant-baseline','central')
+    .attr('font-size', d => nodeRadius(d) * 0.9)
+    .attr('pointer-events','none')
+    .text(d => d.type === 'Vulnerability' ? (vulnSevIcon[d.severity] || '⚡') : (typeIcon[d.type] || '●'));
+
+  // Label
+  node.append('text')
+    .attr('text-anchor','middle')
+    .attr('y', d => nodeRadius(d) + 12)
+    .attr('font-size', 9)
+    .attr('fill', '#8b949e')
+    .attr('pointer-events','none')
+    .text(d => truncate(d.label, 22));
+
+  // ── Tooltip ──
+  const tooltip = document.getElementById('tooltip');
+
+  node.on('mouseover', (event, d) => {
+    let rows = `<div class="tt-title">${d.label}</div>`;
+    rows += `<div class="tt-row"><span>Type</span><span>${d.type}</span></div>`;
+    if (d.score != null)       rows += `<div class="tt-row"><span>Risk Score</span><span style="color:${scoreColor(d.score)}">${d.score}</span></div>`;
+    if (d.severity != null)    rows += `<div class="tt-row"><span>Severity</span><span>${d.severity}</span></div>`;
+    if (d.allow_count != null) rows += `<div class="tt-row"><span>Allow Stmts</span><span style="color:var(--purple)">${d.allow_count}</span></div>`;
+    tooltip.innerHTML = rows;
+    tooltip.style.display = 'block';
+  })
+  .on('mousemove', (event) => {
+    tooltip.style.left = (event.clientX + 14) + 'px';
+    tooltip.style.top  = (event.clientY - 10) + 'px';
+  })
+  .on('mouseout', () => { tooltip.style.display='none'; });
+
+  // ── Tick ──
+  sim.on('tick', () => {
+    link.attr('x1', d=>d.source.x).attr('y1', d=>d.source.y)
+        .attr('x2', d=>d.target.x).attr('y2', d=>d.target.y);
+
+    edgeLabel.attr('x', d=>(d.source.x+d.target.x)/2)
+             .attr('y', d=>(d.source.y+d.target.y)/2 - 4);
+
+    node.attr('transform', d=>`translate(${d.x},${d.y})`);
+  });
+
+  // ── Controls ──
+  document.getElementById('btn-reset').onclick = () => {
+    svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity.translate(0,0).scale(0.9));
+  };
+  document.getElementById('btn-zoom-in').onclick  = () => svg.transition().duration(200).call(zoom.scaleBy, 1.3);
+  document.getElementById('btn-zoom-out').onclick = () => svg.transition().duration(200).call(zoom.scaleBy, 0.77);
+}
+
+// ─── Risks table ──────────────────────────────────────────────────────────────
+async function loadRisks() {
+  risksLoaded = true;
+  const el = document.getElementById('risks-content');
+  let rows;
+  try { rows = await apiFetch('/api/risks'); }
+  catch(e) { showError(el, e.message); return; }
+
+  document.getElementById('risk-count').textContent = rows.length + ' findings';
+
+  const tbl = `
+    <div class="risk-table-wrap">
+    <table>
+      <thead><tr>
+        <th>#</th>
+        <th>Asset</th>
+        <th>Finding</th>
+        <th>Sev</th>
+        <th>Risk Score</th>
+        <th>Factors</th>
+      </tr></thead>
+      <tbody>
+        ${rows.map((r,i) => `
+          <tr>
+            <td style="color:var(--muted);font-family:monospace">${i+1}</td>
+            <td><div class="asset-name">${r.asset || '—'}</div></td>
+            <td style="max-width:200px">${r.finding || '—'}</td>
+            <td><span class="sev-badge sev-${r.severity}">${r.severity||'?'}</span></td>
+            <td>
+              <div class="score-bar">
+                <span class="score-num" style="color:${scoreColor(r.score)}">${r.score?.toFixed(1)??'—'}</span>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100,(r.score/20)*100)}%;background:${scoreColor(r.score)}"></div></div>
+              </div>
+            </td>
+            <td>
+              <div class="factor-chips">
+                <div class="chip">base <span>${r.base?.toFixed(1)??'—'}</span></div>
+                <div class="chip">exp <span>${r.exposure?.toFixed(1)??'—'}</span></div>
+                <div class="chip">blast <span>${r.blast_radius?.toFixed(1)??'—'}</span></div>
+                <div class="chip">exploit <span>${r.exploitability?.toFixed(1)??'—'}</span></div>
+                <div class="chip">sens <span>${r.sensitivity?.toFixed(1)??'—'}</span></div>
+              </div>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table></div>`;
+  el.innerHTML = tbl;
+}
+
+// ─── IAM panel ────────────────────────────────────────────────────────────────
+async function loadIam() {
+  iamLoaded = true;
+  const el = document.getElementById('iam-content');
+  let rows;
+  try { rows = await apiFetch('/api/iam'); }
+  catch(e) { showError(el, e.message); return; }
+
+  const maxCount = Math.max(...rows.map(r => r.allow_count || 0), 1);
+
+  el.innerHTML = `<div class="iam-grid">${rows.map(r => {
+    const pct = ((r.allow_count||0)/maxCount*100).toFixed(0);
+    const trusted = (r.trusted_types||[]).map(t=>`<span class="trust-tag">${t}</span>`).join('');
+    const color = r.allow_count > 30 ? 'var(--red)' : r.allow_count > 20 ? 'var(--orange)' : 'var(--purple)';
+    return `<div class="iam-row">
+      <div>
+        <div class="iam-name">${r.name||'Unknown Role'}</div>
+        <div class="iam-id">${r.role_id||''}</div>
+        ${trusted ? `<div class="iam-trust">Trusted by: ${trusted}</div>` : ''}
+        <div class="progress-track" style="margin-top:8px">
+          <div class="progress-fill" style="width:${pct}%;background:${color}"></div>
+        </div>
+      </div>
+      <div class="iam-right">
+        <div class="iam-count" style="color:${color}">${r.allow_count||0}</div>
+        <div class="iam-label">Allow stmts</div>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+// ─── Coverage panel ───────────────────────────────────────────────────────────
+async function loadCoverage() {
+  coverageLoaded = true;
+  const el = document.getElementById('coverage-content');
+  let data;
+  try { data = await apiFetch('/api/coverage'); }
+  catch(e) { showError(el, e.message); return; }
+
+  const summary  = data.summary  || {};
+  const assets   = data.assets   || [];
+  const sevBreak = data.severity_breakdown || [];
+
+  const pct     = summary.coverage_pct ?? 0;
+  const covered = summary.covered_assets ?? 0;
+  const total   = summary.total_assets   ?? 0;
+  const blind   = summary.blind_spots    ?? 0;
+
+  document.getElementById('coverage-badge').textContent = `${covered} / ${total} assets evaluated`;
+
+  const coverageColor = pct < 30 ? 'var(--red)' : pct < 70 ? 'var(--yellow)' : 'var(--green)';
+
+  // Severity breakdown pills
+  const SEV_ORDER = ['Critical','High','Medium','Low','Informational'];
+  const SEV_COLOR = { Critical:'var(--red)', High:'var(--orange)', Medium:'var(--yellow)', Low:'var(--green)', Informational:'var(--muted)' };
+  const sevMap = Object.fromEntries(sevBreak.map(s => [s.severity, s.cnt]));
+  const sevHtml = SEV_ORDER.filter(s => sevMap[s]).map(s =>
+    `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;
+      background:${SEV_COLOR[s]}22;border:1px solid ${SEV_COLOR[s]}55;font-size:12px;">
+      <span style="color:${SEV_COLOR[s]};font-weight:600">${sevMap[s]}</span>
+      <span style="color:var(--muted)">${s}</span>
+    </span>`
+  ).join('');
+
+  // Asset type breakdown from covered assets
+  const typeMap = {};
+  for (const a of assets) {
+    if (!typeMap[a.asset_type]) typeMap[a.asset_type] = { covered: 0, blind: 0 };
+    if (a.has_findings) typeMap[a.asset_type].covered++;
+    else                typeMap[a.asset_type].blind++;
+  }
+  const typeRows = Object.entries(typeMap).sort((a,b) => (b[1].covered+b[1].blind) - (a[1].covered+a[1].blind)).map(([type, counts]) => {
+    const t = counts.covered + counts.blind;
+    const p = t ? Math.round(counts.covered / t * 100) : 0;
+    const c = p < 30 ? 'var(--red)' : p < 70 ? 'var(--yellow)' : 'var(--green)';
+    return `<tr>
+      <td style="padding:6px 8px;color:var(--text);font-family:monospace;font-size:12px">${type}</td>
+      <td style="padding:6px 8px;text-align:right">${t}</td>
+      <td style="padding:6px 8px;text-align:right;color:var(--green)">${counts.covered}</td>
+      <td style="padding:6px 8px;text-align:right;color:var(--red)">${counts.blind}</td>
+      <td style="padding:6px 8px;min-width:80px">
+        <div class="progress-track" style="margin:0">
+          <div class="progress-fill" style="width:${p}%;background:${c}"></div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  // Blind spot asset list
+  const blindAssets = assets.filter(a => !a.has_findings);
+  const blindRows = blindAssets.length
+    ? blindAssets.map(a => `<tr>
+        <td style="padding:5px 8px;font-family:monospace;font-size:11px;color:var(--muted)">${a.asset_type}</td>
+        <td style="padding:5px 8px;font-size:12px">${truncate(a.asset_name || a.asset_id, 60)}</td>
+      </tr>`).join('')
+    : `<tr><td colspan="2" style="padding:12px 8px;color:var(--green);font-size:13px">✓ All assets have been evaluated</td></tr>`;
+
+  el.innerHTML = `
+    <div class="coverage-top">
+      <div class="coverage-card">
+        <div class="coverage-card-title">Evaluation Coverage</div>
+        <div class="big-percent" style="color:${coverageColor}">${Math.round(pct)}%</div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${Math.min(pct,100)}%;background:${coverageColor}"></div>
+        </div>
+        <div class="coverage-detail" style="margin-top:10px">
+          <span>Assets with findings</span><span style="color:var(--green)">${covered}</span>
+        </div>
+        <div class="coverage-detail">
+          <span>Blind spots</span><span style="color:${blind > 0 ? 'var(--red)' : 'var(--green)'}">${blind}</span>
+        </div>
+        <div class="coverage-detail">
+          <span>Total assets in graph</span><span>${total}</span>
+        </div>
+      </div>
+      <div class="coverage-card">
+        <div class="coverage-card-title">Findings by Severity</div>
+        ${sevHtml
+          ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${sevHtml}</div>`
+          : `<div style="color:var(--muted);font-size:13px;margin-top:8px">No findings yet — run a pipeline first</div>`
+        }
+      </div>
+    </div>
+
+    <div class="section-header" style="margin:20px 0 10px">
+      <div class="section-title" style="font-size:14px">Coverage by Asset Type</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:24px">
+      <thead>
+        <tr style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;border-bottom:1px solid var(--border)">
+          <th style="padding:6px 8px;text-align:left">Type</th>
+          <th style="padding:6px 8px;text-align:right">Total</th>
+          <th style="padding:6px 8px;text-align:right">Evaluated</th>
+          <th style="padding:6px 8px;text-align:right">Blind</th>
+          <th style="padding:6px 8px">Coverage</th>
+        </tr>
+      </thead>
+      <tbody>${typeRows}</tbody>
+    </table>
+
+    <div class="section-header" style="margin-bottom:10px">
+      <div class="section-title" style="font-size:14px">Blind Spots</div>
+      ${blind > 0 ? `<div class="badge" style="color:var(--red)">${blind} assets with no findings</div>` : '<div class="badge" style="color:var(--green)">None</div>'}
+    </div>
+    <table style="width:100%;border-collapse:collapse">
+      <tbody>${blindRows}</tbody>
+    </table>
+  `;
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function scoreColor(s) {
+  if (!s) return 'var(--muted)';
+  if (s >= 15) return 'var(--red)';
+  if (s >= 10) return 'var(--orange)';
+  if (s >= 5)  return 'var(--yellow)';
+  return 'var(--green)';
+}
+function truncate(str, n) {
+  if (!str) return '';
+  return str.length > n ? str.slice(0,n)+'…' : str;
+}
+
+// ─── Pipeline ────────────────────────────────────────────────────────────────
+const PIPELINE_STEPS = {
+  aws:         ['Clear stale vulns','Parse Prowler OCSF','Seed DefectDojo','Bridge → Neo4j','Enrich KEV+EPSS','Score blast-radius','Print results'],
+  github:      ['Clear stale vulns','Seed repo nodes','Seed DefectDojo','Bridge → Neo4j','Enrich KEV+EPSS','Score blast-radius','Print results'],
+  cartography: ['Connect to Neo4j','Sync S3 Buckets','Sync EC2 Instances','Sync IAM Roles','Sync Lambda & RDS','Complete'],
+};
+
+let pipelineRunning = false;
+
+// Load preflight checks for all cards on panel open
+async function loadPreflight() {
+  await Promise.all([
+    _loadPreflightFor('aws'),
+    _loadPreflightFor('github'),
+    _loadPreflightForCartography(),
+  ]);
+}
+
+async function _loadPreflightFor(type) {
+  const el = document.getElementById(`checks-${type}`);
+  let checks;
+  try {
+    const r = await fetch(`/api/pipeline/preflight/${type}`);
+    checks = await r.json();
+    if (checks.error) throw new Error(checks.error);
+  } catch(e) {
+    el.innerHTML = `<div class="check-row fail"><span class="check-icon">⚠</span>Runner unreachable — start engine/runner.py on the host</div>`;
+    return;
+  }
+
+  el.innerHTML = checks.map(c =>
+    `<div class="check-row ${c.ok ? 'ok' : 'fail'}">
+      <span class="check-icon">${c.ok ? '✓' : '✗'}</span>${c.label}
+    </div>`
+  ).join('');
+
+  const scanFile = checks.find(c => c.id === 'scan_file');
+  const prereqs  = checks.filter(c => c.id !== 'scan_file');
+  const prereqsOk = prereqs.every(c => c.ok);
+  const scanOk    = scanFile?.ok ?? false;
+
+  // Enable scan button only when env prereqs are met
+  const scanBtn = document.getElementById(`btn-scan-${type}`);
+  scanBtn.disabled = !prereqsOk || pipelineRunning;
+  if (scanOk) {
+    scanBtn.classList.add('done');
+    scanBtn.textContent = '✓ Scan complete';
+  }
+
+  // Enable pipeline button only when scan file also exists
+  document.getElementById(`btn-run-${type}`).disabled = !scanOk || pipelineRunning;
+}
+
+async function _loadPreflightForCartography() {
+  const el = document.getElementById('checks-cartography');
+  let checks;
+  try {
+    const r = await fetch('/api/pipeline/preflight/cartography');
+    checks = await r.json();
+    if (checks.error) throw new Error(checks.error);
+  } catch(e) {
+    el.innerHTML = `<div class="check-row fail"><span class="check-icon">⚠</span>Runner unreachable — start engine/runner.py on the host</div>`;
+    return;
+  }
+
+  el.innerHTML = checks.map(c =>
+    `<div class="check-row ${c.ok ? 'ok' : 'fail'}">
+      <span class="check-icon">${c.ok ? '✓' : '✗'}</span>${c.label}
+    </div>`
+  ).join('');
+
+  const allOk = checks.every(c => c.ok);
+  document.getElementById('btn-run-cartography').disabled = !allOk || pipelineRunning;
+}
+
+async function runCartography() {
+  if (pipelineRunning) return;
+  pipelineRunning = true;
+  _lockAllButtons();
+
+  const badge  = document.getElementById('pipeline-status-badge');
+  const runBtn = document.getElementById('btn-run-cartography');
+  const steps  = PIPELINE_STEPS.cartography;
+  const stepsList = document.getElementById('steps-list');
+
+  badge.textContent = 'running cartography…'; badge.style.color = 'var(--yellow)';
+  runBtn.classList.add('running');
+
+  stepsList.innerHTML = steps.map((s, i) =>
+    `<div class="step-row" id="step-${i}"><span class="step-icon">○</span>${s}</div>`
+  ).join('');
+  document.getElementById('pipeline-steps').style.display = 'block';
+  _clearLog();
+  _appendLog('Starting Cartography asset discovery…\n', 'var(--accent)');
+
+  let run_id;
+  try {
+    const resp = await fetch('/api/pipeline/run', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({pipeline: 'cartography'})
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      _appendLog(data.error, 'var(--red)');
+      _unlockAfterRun('cartography', 'error', runBtn, badge);
+      return;
+    }
+    run_id = data.run_id;
+  } catch(e) {
+    _appendLog(`Runner unreachable: ${e.message}`, 'var(--red)');
+    _unlockAfterRun('cartography', 'error', runBtn, badge);
+    return;
+  }
+
+  let currentStep = -1;
+  _streamLogs(run_id, steps, 'cartography', runBtn, badge, (status) => {
+    if (currentStep >= 0) _setStep(currentStep, status === 'done' ? 'done' : 'error');
+    _unlockAfterRun('cartography', status, runBtn, badge);
+    if (status === 'done') { resetLoadFlags(); loadSummary(); loadGraph(); }
+  }, (line) => {
+    const m = line.match(/\[(\d+)\/\d+\]/);
+    if (m) {
+      const idx = parseInt(m[1]);
+      if (currentStep >= 0) _setStep(currentStep, 'done');
+      currentStep = idx;
+      if (currentStep < steps.length) _setStep(currentStep, 'active');
+    }
+  });
+}
+
+async function runScan(type) {
+  if (pipelineRunning) return;
+  pipelineRunning = true;
+  _lockAllButtons();
+
+  const badge = document.getElementById('pipeline-status-badge');
+  badge.textContent = `scanning ${type}…`; badge.style.color = 'var(--yellow)';
+
+  const scanBtn = document.getElementById(`btn-scan-${type}`);
+  scanBtn.classList.add('running');
+
+  _clearLog();
+  _appendLog(`Starting Prowler ${type.toUpperCase()} scan…\n`, 'var(--accent)');
+
+  const repo = type === 'github'
+    ? (document.getElementById('github-repo-input')?.value.trim() || '')
+    : '';
+  if (repo) _appendLog(`Repository: ${repo}\n`, 'var(--muted)');
+
+  let run_id;
+  try {
+    const body = {pipeline: type};
+    if (repo) body.repo = repo;
+    const resp = await fetch('/api/pipeline/scan', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      _appendLog(data.error, 'var(--red)');
+      _unlockAfterRun(type, 'error', scanBtn, badge);
+      return;
+    }
+    run_id = data.run_id;
+  } catch(e) {
+    _appendLog(`Runner unreachable: ${e.message}`, 'var(--red)');
+    _unlockAfterRun(type, 'error', scanBtn, badge);
+    return;
+  }
+
+  _streamLogs(run_id, [], type, scanBtn, badge, async (status) => {
+    if (status === 'done') {
+      _appendLog('\nScan complete — ready to run pipeline.', 'var(--green)');
+    }
+    _unlockAfterRun(type, status, scanBtn, badge);
+    // Refresh preflight so pipeline button enables
+    await _loadPreflightFor(type);
+  });
+}
+
+async function runPipeline(type) {
+  if (pipelineRunning) return;
+  pipelineRunning = true;
+  _lockAllButtons();
+
+  const badge    = document.getElementById('pipeline-status-badge');
+  const runBtn   = document.getElementById(`btn-run-${type}`);
+  const steps    = PIPELINE_STEPS[type];
+  const stepsList = document.getElementById('steps-list');
+
+  badge.textContent = `running ${type}…`; badge.style.color = 'var(--yellow)';
+  runBtn.classList.add('running');
+
+  // Render step tracker
+  stepsList.innerHTML = steps.map((s, i) =>
+    `<div class="step-row" id="step-${i}"><span class="step-icon">○</span>${s}</div>`
+  ).join('');
+  document.getElementById('pipeline-steps').style.display = 'block';
+  _clearLog();
+
+  const repo = type === 'github'
+    ? (document.getElementById('github-repo-input')?.value.trim() || '')
+    : '';
+  if (repo) _appendLog(`Repository: ${repo}\n`, 'var(--muted)');
+
+  let run_id;
+  try {
+    const body = {pipeline: type};
+    if (repo) body.repo = repo;
+    const resp = await fetch('/api/pipeline/run', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      _appendLog(data.error, 'var(--red)');
+      _unlockAfterRun(type, 'error', runBtn, badge);
+      return;
+    }
+    run_id = data.run_id;
+  } catch(e) {
+    _appendLog(`Runner unreachable: ${e.message}`, 'var(--red)');
+    _unlockAfterRun(type, 'error', runBtn, badge);
+    return;
+  }
+
+  let currentStep = -1;
+  _streamLogs(run_id, steps, type, runBtn, badge, (status) => {
+    if (currentStep >= 0) _setStep(currentStep, status === 'done' ? 'done' : 'error');
+    _unlockAfterRun(type, status, runBtn, badge);
+    if (status === 'done') { resetLoadFlags(); loadSummary(); loadGraph(); }
+  }, (line) => {
+    // step tracker callback
+    const m = line.match(/\[(\d+)\/\d+\]/);
+    if (m) {
+      const idx = parseInt(m[1]);
+      if (currentStep >= 0) _setStep(currentStep, 'done');
+      currentStep = idx;
+      if (currentStep < steps.length) _setStep(currentStep, 'active');
+    }
+  });
+}
+
+function _streamLogs(run_id, steps, type, activeBtn, badge, onDone, onLine) {
+  document.getElementById('pipeline-log-wrap').style.display = 'block';
+  const es = new EventSource(`/api/pipeline/stream/${run_id}`);
+
+  es.onmessage = (e) => {
+    const line = e.data;
+    if (onLine) onLine(line);
+
+    if (line.startsWith('__STATUS__')) {
+      es.close();
+      const status = line.includes('done') ? 'done' : 'error';
+      onDone(status);
+      return;
+    }
+
+    let color = null;
+    if (/error/i.test(line))                          color = 'var(--red)';
+    else if (/warn/i.test(line))                      color = 'var(--yellow)';
+    else if (/\[\d+\/\d+\]/.test(line))              color = 'var(--accent)';
+    else if (line.startsWith('>>>') || line.startsWith('==')) color = 'var(--purple)';
+    else if (line.startsWith('  '))                   color = 'var(--text)';
+    _appendLog(line + '\n', color);
+  };
+
+  es.onerror = () => { es.close(); onDone('error'); };
+}
+
+function _setStep(idx, state) {
+  const el = document.getElementById(`step-${idx}`);
+  if (!el) return;
+  el.className = `step-row ${state}`;
+  el.querySelector('.step-icon').textContent = state === 'done' ? '✓' : state === 'error' ? '✗' : '▶';
+}
+
+function _clearLog() {
+  const logEl = document.getElementById('pipeline-log');
+  logEl.innerHTML = '';
+  document.getElementById('pipeline-log-wrap').style.display = 'block';
+}
+
+function _appendLog(text, color) {
+  const logEl = document.getElementById('pipeline-log');
+  const span = document.createElement('span');
+  if (color) span.style.color = color;
+  span.textContent = text;
+  logEl.appendChild(span);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function _lockAllButtons() {
+  ['btn-scan-aws','btn-scan-github','btn-run-aws','btn-run-github','btn-run-cartography'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = true;
+  });
+}
+
+function _unlockAfterRun(type, status, activeBtn, badge) {
+  pipelineRunning = false;
+  activeBtn.classList.remove('running');
+  activeBtn.classList.add(status);
+  badge.textContent = status;
+  badge.style.color = status === 'done' ? 'var(--green)' : 'var(--red)';
+  setTimeout(() => {
+    activeBtn.classList.remove('done', 'error');
+    _loadPreflightFor('aws');
+    _loadPreflightFor('github');
+    _loadPreflightForCartography();
+  }, 3000);
+}
+
+// ─── Account Setup / Config ──────────────────────────────────────────────────
+
+async function loadConfig() {
+  let cfg;
+  try {
+    const r = await fetch('/api/config/get');
+    cfg = await r.json();
+    if (cfg.error) throw new Error(cfg.error);
+  } catch(e) {
+    document.getElementById('config-save-status').textContent = '⚠ Runner unreachable — start engine/runner.py';
+    document.getElementById('config-save-status').style.color = 'var(--red)';
+    return;
+  }
+  document.getElementById('cfg-aws-account').value  = cfg.AWS_ACCOUNT_ID || '';
+  document.getElementById('cfg-aws-region').value   = cfg.AWS_DEFAULT_REGION || '';
+
+  const keyHint     = document.getElementById('cfg-aws-key-hint');
+  const secretHint  = document.getElementById('cfg-aws-secret-hint');
+  const sessionHint = document.getElementById('cfg-aws-session-hint');
+  if (cfg.AWS_ACCESS_KEY_ID) document.getElementById('cfg-aws-key-id').value = cfg.AWS_ACCESS_KEY_ID;
+  keyHint.textContent     = cfg.AWS_ACCESS_KEY_SET     ? '● Set'     : '○ Not set';
+  secretHint.textContent  = cfg.AWS_SECRET_KEY_SET     ? '● Set — leave blank to keep' : '○ Not set';
+  sessionHint.textContent = cfg.AWS_SESSION_TOKEN_SET  ? '● Set — leave blank to keep' : '○ Not set (optional)';
+  keyHint.style.color     = cfg.AWS_ACCESS_KEY_SET     ? 'var(--green)' : 'var(--muted)';
+  secretHint.style.color  = cfg.AWS_SECRET_KEY_SET     ? 'var(--green)' : 'var(--muted)';
+  sessionHint.style.color = cfg.AWS_SESSION_TOKEN_SET  ? 'var(--green)' : 'var(--muted)';
+
+  const ghHint   = document.getElementById('cfg-github-token-hint');
+  const dojoHint = document.getElementById('cfg-dojo-token-hint');
+  ghHint.textContent   = cfg.GITHUB_TOKEN_SET   ? '● Token already set — leave blank to keep it' : '○ Not set';
+  dojoHint.textContent = cfg.DOJO_API_TOKEN_SET ? '● Token already set — leave blank to keep it' : '○ Not set';
+  ghHint.style.color   = cfg.GITHUB_TOKEN_SET   ? 'var(--green)'  : 'var(--muted)';
+  dojoHint.style.color = cfg.DOJO_API_TOKEN_SET ? 'var(--green)'  : 'var(--muted)';
+}
+
+async function saveConfig() {
+  const statusEl = document.getElementById('config-save-status');
+  const btn = document.getElementById('btn-save-config');
+  btn.disabled = true;
+  statusEl.textContent = 'Saving…'; statusEl.style.color = 'var(--muted)';
+
+  const payload = {};
+  const account = document.getElementById('cfg-aws-account').value.trim();
+  const region  = document.getElementById('cfg-aws-region').value.trim();
+  const ghToken = document.getElementById('cfg-github-token').value.trim();
+  const dojoToken = document.getElementById('cfg-dojo-token').value.trim();
+
+  const keyId  = document.getElementById('cfg-aws-key-id').value.trim();
+  const secret = document.getElementById('cfg-aws-secret').value.trim();
+  const session= document.getElementById('cfg-aws-session').value.trim();
+  if (keyId)   payload.AWS_ACCESS_KEY_ID     = keyId;
+  if (secret)  payload.AWS_SECRET_ACCESS_KEY = secret;
+  if (session) payload.AWS_SESSION_TOKEN     = session;
+  if (account) payload.AWS_ACCOUNT_ID        = account;
+  if (region)  payload.AWS_DEFAULT_REGION    = region;
+  if (ghToken)   payload.GITHUB_TOKEN        = ghToken;
+  if (dojoToken) payload.DOJO_API_TOKEN      = dojoToken;
+
+  if (!Object.keys(payload).length) {
+    statusEl.textContent = 'No changes to save.'; statusEl.style.color = 'var(--muted)';
+    btn.disabled = false; return;
+  }
+
+  try {
+    const resp = await fetch('/api/config/save', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error);
+    // Clear secret fields after save
+    document.getElementById('cfg-aws-secret').value  = '';
+    document.getElementById('cfg-aws-session').value = '';
+    document.getElementById('cfg-github-token').value = '';
+    document.getElementById('cfg-dojo-token').value   = '';
+    statusEl.textContent = `✓ Saved: ${data.saved.join(', ')}`;
+    statusEl.style.color = 'var(--green)';
+    // Refresh preflight so pipeline cards reflect new config
+    await loadConfig();
+    await loadPreflight();
+  } catch(e) {
+    statusEl.textContent = `✗ ${e.message}`;
+    statusEl.style.color = 'var(--red)';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function resetDatabase() {
+  if (!confirm('This will delete ALL nodes and relationships from Neo4j.\nYou will need to re-run Cartography and the full pipeline.\n\nAre you sure?')) return;
+  const statusEl = document.getElementById('config-save-status');
+  const btn = document.getElementById('btn-reset-db');
+  btn.disabled = true;
+  statusEl.textContent = 'Resetting…'; statusEl.style.color = 'var(--muted)';
+  try {
+    const resp = await fetch('/api/reset', { method: 'POST' });
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error);
+    statusEl.textContent = `✓ Database cleared (${data.deleted} nodes removed)`;
+    statusEl.style.color = 'var(--green)';
+    loadSummary();
+  } catch(e) {
+    statusEl.textContent = `✗ ${e.message}`;
+    statusEl.style.color = 'var(--red)';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ─── Synapse Assistant ──────────────────────────────────────────────────────
+function fillQuery(text) {
+  document.getElementById('assistant-query').value = text;
+  document.getElementById('assistant-query').focus();
+}
+
+// Handle Enter to submit, Shift+Enter for new line
+const assistantQueryEl = document.getElementById('assistant-query');
+if (assistantQueryEl) {
+  assistantQueryEl.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      submitAssistantQuery();
+    }
+  });
+}
+
+// Minimal markdown → HTML renderer (handles the structured report format)
+function renderMarkdown(md) {
+  let html = md
+    // Escape HTML entities
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    // Re-allow blockquotes and break tags after escaping
+    .replace(/&lt;br&gt;/g,'<br>')
+    // Headers
+    .replace(/^## (.+)$/gm, '</p><h2>$1</h2><p>')
+    .replace(/^### (.+)$/gm, '</p><h3 style="font-size:12px;color:var(--muted);margin:12px 0 4px;font-weight:600;">$1</h3><p>')
+    // Bold + italic
+    .replace(/\*\*\*(.+?)\*\*\*/g,'<strong><em>$1</em></strong>')
+    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g,'<em>$1</em>')
+    // Code inline
+    .replace(/`([^`]+)`/g,'<code>$1</code>')
+    // Blockquote
+    .replace(/^&gt; (.+)$/gm,'<blockquote>$1</blockquote>')
+    // HR
+    .replace(/^---$/gm,'<hr>')
+    // Tables (basic: header row, separator, data rows)
+    .replace(/^\|(.+)\|$/gm, (line) => {
+      const cells = line.split('|').slice(1,-1).map(c=>c.trim());
+      if (cells.every(c=>/^[-:]+$/.test(c))) return '__TABLE_SEP__';
+      return '<tr>' + cells.map(c=>`<td>${c}</td>`).join('') + '</tr>';
+    })
+    // Convert table block
+    .replace(/<tr>(.+?)<\/tr>\n__TABLE_SEP__\n(<tr>.+?<\/tr>)+/gs, (block) => {
+      const rows = block.replace('__TABLE_SEP__\n','').split('\n').filter(Boolean);
+      if (!rows.length) return block;
+      const header = rows[0].replace(/<td>/g,'<th>').replace(/<\/td>/g,'<\/th>');
+      const body   = rows.slice(1).join('');
+      return `<table><thead>${header}</thead><tbody>${body}</tbody></table>`;
+    })
+    // Unordered list items
+    .replace(/^[\-\*] (.+)$/gm,'<li>$1</li>')
+    .replace(/(<li>.*<\/li>)/gs,'<ul>$1</ul>')
+    // Ordered list items
+    .replace(/^\d+\. (.+)$/gm,'<li>$1</li>')
+    // Newlines
+    .replace(/\n\n+/g,'</p><p>')
+    .replace(/\n/g,'<br>');
+
+  return '<p>' + html + '</p>';
+}
+
+async function submitAssistantQuery() {
+  const query = document.getElementById('assistant-query').value.trim();
+  if (!query) return;
+
+  const btn      = document.getElementById('assistant-submit-btn');
+  const icon     = document.getElementById('assistant-btn-icon');
+  const bodyEl   = document.getElementById('assistant-report-body');
+  const topbar   = document.getElementById('assistant-report-topbar');
+  const modeBadge = document.getElementById('assistant-mode-badge');
+  const confBadge = document.getElementById('assistant-conf-badge');
+
+  // Loading state
+  btn.disabled = true;
+  icon.textContent = '⏳';
+  topbar.style.display = 'none';
+  bodyEl.innerHTML = `
+    <div class="report-loading">
+      <div class="assistant-spinner"></div>
+      <span>Synapse Assistant is analyzing your query…</span>
+    </div>`;
+
+  try {
+    const resp = await fetch('/synapse/query', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({query, language: 'auto'}),
+    });
+    const data = await resp.json();
+
+    // Mode badge
+    const mode = data.mode || 'data';
+    modeBadge.textContent = mode.toUpperCase() + ' MODE';
+    modeBadge.className = `mode-badge mode-${mode}`;
+
+    // Confidence badge
+    const conf = typeof data.confidence === 'number' ? data.confidence : null;
+    confBadge.textContent = conf !== null ? `Confidence: ${Math.round(conf * 100)}%` : '';
+    confBadge.style.display = conf !== null ? '' : 'none';
+
+    topbar.style.display = 'flex';
+
+    // Render structured output
+    const output = data.structured_output || data.error || 'No response.';
+    bodyEl.innerHTML = renderMarkdown(output);
+
+    // Scroll report into view
+    document.getElementById('assistant-report-container').scrollIntoView({behavior:'smooth', block:'nearest'});
+
+  } catch(e) {
+    modeBadge.textContent = 'ERROR';
+    modeBadge.className = 'mode-badge mode-error';
+    topbar.style.display = 'flex';
+    bodyEl.innerHTML = `<div class="error-box">⚠ ${e.message}</div>`;
+  } finally {
+    btn.disabled = false;
+    icon.textContent = '⚡';
+  }
+}
+
+// Allow Ctrl+Enter to submit the query
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    const activePanel = document.querySelector('.nav-btn.active')?.dataset.panel;
+    if (activePanel === 'assistant') submitAssistantQuery();
+  }
+});
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+loadServices();
+loadSummary();
+loadGraph(); // load graph immediately since it's the default panel
+</script>
+</body>
+</html>

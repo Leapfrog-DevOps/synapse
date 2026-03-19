@@ -1,0 +1,598 @@
+    AWS ──────────┬──────────── GitHub
+                  │
+        ┌─────────┴─────────┐
+        │                   │
+        ▼                   ▼
+   CARTOGRAPHY          PROWLER + TRIVY
+        │                   │
+        │ direct write      │ JSON output
+        ▼                   ▼
+     NEO4J          import_scans.py ──▶ DEFECTDOJO
+        ▲                                    │
+        │                                    │
+        │         bridge.py ◀────────────────┘
+        │              │
+        │              │ match + write
+        ├──────────────┘
+        │
+        ├── enrichers.py (KEV + EPSS)
+        │
+        ├── risk_engine.py (graph traversal scoring)
+        │
+        └──▶ GRAFANA (dashboards)
+             DEFECTDOJO UI (vuln management)
+             NEO4J BROWSER (graph exploration)
+
+
+risk-platform/
+│
+├── docker-compose.yml          # Everything
+├── .env                        # Secrets
+├── run.sh                      # One command pipeline
+├── README.md                   # Docs
+│
+├── engine/
+│   ├── requirements.txt        # neo4j, requests, schedule
+│   ├── config.py               # ~30 lines
+│   ├── import_scans.py         # ~120 lines
+│   ├── bridge.py               # ~180 lines
+│   ├── enrichers.py            # ~100 lines
+│   ├── risk_engine.py          # ~200 lines (THE star)
+│   └── pipeline.py             # ~50 lines
+│
+├── grafana/
+│   └── dashboards/
+│       ├── risk-overview.json  # Config only
+│       └── coverage.json       # Config only
+│
+└── docs/
+    ├── architecture.md
+    └── trade-offs.md
+
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║                                                                                  ║
+║              SECURITY CONTROL & RISK VISIBILITY PLATFORM                         ║
+║                                                                                  ║
+║  "DefectDojo tells you WHAT's wrong.                                             ║
+║   Our graph engine tells you WHY it matters."                                    ║
+║                                                                                  ║
+╠══════════════════════════════════════════════════════════════════════════════════╣
+║                                                                                  ║
+║                           EXTERNAL SOURCES                                       ║
+║                                                                                  ║
+║      Cloud Providers              Code              Threat Intel                 ║
+║   ┌──────┐ ┌──────┐ ┌──────┐  ┌──────┐         ┌────────┐ ┌──────┐               ║
+║   │ AWS  │ │Azure │ │ GCP  │  │GitHub│         │CISA KEV│ │ EPSS │               ║
+║   └──┬───┘ └──┬───┘ └──┬───┘  └──┬───┘         └───┬────┘ └──┬───┘               ║
+║      │        │        │         │                  │         │                  ║
+║ ═════╪════════╪════════╪═════════╪══════════════════╪═════════╪═════════════     ║
+║      │        │        │         │                  │         │                  ║
+║      │     read-only   │         │                  │         │                  ║
+║      │    credentials  │         │                  │         │                  ║
+║      │        │        │         │                  │         │                  ║
+║      ▼        ▼        ▼         ▼                  │         │                  ║
+║                                                     │         │                  ║
+║  ┌──────────────────────────────────────┐            │         │                 ║
+║  │          CARTOGRAPHY                 │            │         │                 ║
+║  │       (asset discovery)              │            │         │                 ║
+║  │                                      │            │         │                 ║
+║  │  • Calls AWS/Azure/GCP/GitHub APIs   │            │         │                 ║
+║  │  • Enumerates ALL resources          │            │         │                 ║
+║  │  • Maps relationships between them   │            │         │                 ║
+║  │  • Writes directly to Neo4j          │            │         │                 ║
+║  │                                      │            │         │                 ║
+║  │  Discovers:                          │            │         │                 ║
+║  │    EC2, S3, RDS, Lambda, IAM,        │            │         │                 ║
+║  │    SecurityGroups, VPCs, Subnets,     │            │         │                 ║
+║  │    LoadBalancers, ECS, ECR,           │            │         │                 ║
+║  │    GitHub Repos, Users, Teams         │            │         │                 ║
+║  └─────────────────┬────────────────────┘            │         │                 ║
+║                    │                                 │         │                 ║
+║                    │ direct bolt write               │         │                 ║
+║                    │ (assets + relationships)        │         │                 ║
+║                    │                                 │         │                 ║
+║                    ▼                                 │         │                 ║
+║  ┌─────────────────────────────────────────────────────────────────────────┐    ║
+║  │                                                                         │    ║
+║  │                           N E O 4 J                                     │    ║
+║  │                        (Graph Database)                                 │    ║
+║  │                     SINGLE SOURCE OF TRUTH                              │    ║
+║  │                                                                         │    ║
+║  │                        Port 7474 (Browser)                              │    ║
+║  │                        Port 7687 (Bolt)                                 │    ║
+║  │                                                                         │    ║
+║  │   Contains:                                                             │    ║
+║  │                                                                         │    ║
+║  │   FROM CARTOGRAPHY:        FROM BRIDGE:         FROM RISK ENGINE:       │    ║
+║  │   ├─ Asset nodes           ├─ Vulnerability     ├─ contextual_risk_     │    ║
+║  │   │  (EC2, S3, IAM,       │  nodes              │  score on edges      │    ║
+║  │   │   SG, RDS, etc.)      │                     ├─ risk factor         │    ║
+║  │   ├─ Relationship edges   ├─ :HAS_VULNERABILITY │  breakdown           │    ║
+║  │   │  (:MEMBER_OF_SG,      │  edges linking      ├─ confidence scores   │    ║
+║  │   │   :STS_ASSUMES_ROLE,  │  assets to vulns    ├─ AttackPath nodes    │    ║
+║  │   │   :FORWARDS_TO, etc.) │                     ├─ BlindSpots node     │    ║
+║  │   │                       ├─ OrphanFinding      │                      │    ║
+║  │   │                       │  nodes (unmatched)  │                      │    ║
+║  │   │                       │                     │                      │    ║
+║  │   │  FROM ENRICHERS:      │                     │                      │    ║
+║  │   │  ├─ in_cisa_kev       │                     │                      │    ║
+║  │   │  ├─ epss_score        │                     │                      │    ║
+║  │   │  ├─ epss_percentile   │                     │                      │    ║
+║  │   │  ├─ actively_exploited│                     │                      │    ║
+║  │   │                       │                     │                      │    ║
+║  │                                                                         │    ║
+║  └──────────▲──────────────────▲──────────────────────▲────────────────────┘    ║
+║             │                  │                      │                         ║
+║             │                  │                      │                         ║
+║             │                  │                      │                         ║
+║  ═══════════╪══════════════════╪══════════════════════╪═══════════════════════  ║
+║             │                  │                      │                         ║
+║          CUSTOM COMPONENTS (what we build)            │                         ║
+║             │                  │                      │                         ║
+║             │                  │                      │                         ║
+║  ┌──────────┴───────┐  ┌──────┴──────────┐  ┌───────┴──────────────┐          ║
+║  │                  │  │                 │  │                      │          ║
+║  │   ENRICHERS      │  │    BRIDGE       │  │    RISK ENGINE       │          ║
+║  │   enrichers.py   │  │    bridge.py    │  │    risk_engine.py    │          ║
+║  │   ~100 lines     │  │    ~180 lines   │  │    ~200 lines        │          ║
+║  │                  │  │                 │  │                      │          ║
+║  │ • Reads CVE IDs  │  │ • Pulls findings│  │ • Reads full graph   │          ║
+║  │   from Neo4j     │  │   from DefectDojo  │ • Traverses:         │          ║
+║  │ • Fetches CISA   │  │   API           │  │   - exposure paths   │          ║
+║  │   KEV catalog    │  │ • Parses product│  │   - blast radius     │          ║
+║  │ • Fetches EPSS   │  │   naming        │  │   - data sensitivity │          ║
+║  │   scores         │  │   convention    │  │ • Reads enrichment   │          ║
+║  │ • Writes back    │  │ • Matches to    │  │   data (KEV, EPSS)   │          ║
+║  │   to vuln nodes  │  │   Neo4j assets  │  │ • Calculates weighted│          ║
+║  │                  │  │   by ARN/ID     │  │   contextual score   │          ║
+║  │ cisa.gov ───────▶│  │ • Creates Vuln  │  │ • Calculates         │          ║
+║  │ first.org ──────▶│  │   nodes + edges │  │   confidence         │          ║
+║  │                  │  │ • Tracks orphans│  │ • Finds attack paths │          ║
+║  └──────────────────┘  │                 │  │ • Detects blind spots│          ║
+║                        │                 │  │ • Writes scores back │          ║
+║                        └────────▲────────┘  └──────────────────────┘          ║
+║                                 │                                              ║
+║                                 │ pulls via REST API                           ║
+║                                 │                                              ║
+║  ┌──────────────────────────────┴──────────────────────────────────────┐       ║
+║  │                                                                     │       ║
+║  │                        DEFECTDOJO                                   │       ║
+║  │                     (Vulnerability Hub)                             │       ║
+║  │                                                                     │       ║
+║  │                      Port 8080                                      │       ║
+║  │                                                                     │       ║
+║  │   Handles:                      Backed by:                          │       ║
+║  │   ├─ Scanner output parsing     ├─ PostgreSQL (findings DB)         │       ║
+║  │   │  (150+ scanner formats)     ├─ Redis (task queue)               │       ║
+║  │   ├─ Deduplication              └─ Celery (async workers)           │       ║
+║  │   ├─ Finding lifecycle                                              │       ║
+║  │   │  (Active/Mitigated/                                             │       ║
+║  │   │   FalsePositive/Accepted)   Products (our naming convention):   │       ║
+║  │   ├─ Severity normalization     ├─ "aws:account:123456789012"       │       ║
+║  │   ├─ Evidence/notes storage     ├─ "aws:ecr:backend-api"            │       ║
+║  │   └─ Basic vulnerability UI     └─ "github:repo:mycompany/app"      │       ║
+║  │                                                                     │       ║
+║  └─────────────────────────▲───────────────────────────────────────────┘       ║
+║                            │                                                   ║
+║                            │ imports scan JSON                                 ║
+║                            │ via REST API                                      ║
+║                            │                                                   ║
+║  ┌─────────────────────────┴───────────────────────────────────────────┐       ║
+║  │                                                                     │       ║
+║  │                    IMPORT ORCHESTRATOR                              │       ║
+║  │                    import_scans.py  ~120 lines                      │       ║
+║  │                                                                     │       ║
+║  │   1. Queries Neo4j: "what assets exist?"                            │       ║
+║  │      → Gets ECR image URIs, GitHub repo URLs                        │       ║
+║  │                                                                     │       ║
+║  │   2. Invokes scanners with EXACT identifiers from Neo4j             │       ║
+║  │      → Guarantees scan targets match graph nodes                    │       ║
+║  │                                                                     │       ║
+║  │   3. Creates DefectDojo Products with naming convention             │       ║
+║  │      → "aws:account:123456789012"                                   │       ║
+║  │      → "aws:ecr:backend-api"                                        │       ║
+║  │      → "github:repo:mycompany/app"                                  │       ║
+║  │                                                                     │       ║
+║  │   4. Imports scan results via DefectDojo API                        │       ║
+║  │                                                                     │       ║
+║  └──────────┬──────────────────────┬───────────────────────────────────┘       ║
+║             │                      │                                           ║
+║             │ invokes              │ invokes                                   ║
+║             ▼                      ▼                                           ║
+║       ┌──────────┐          ┌──────────┐                                       ║
+║       │ PROWLER  │          │  TRIVY   │                                       ║
+║       │          │          │          │                                       ║
+║       │ Cloud    │          │ Container│                                       ║
+║       │ misconfig│          │ CVEs +   │                                       ║
+║       │ scanner  │          │ dep CVEs │                                       ║
+║       │          │          │ + IaC    │                                       ║
+║       │ Uses AWS │          │ Uses ECR │                                       ║
+║       │ creds    │          │ URIs from│                                       ║
+║       │ directly │          │ Neo4j    │                                       ║
+║       └──────────┘          └──────────┘                                       ║
+║                                                                                ║
+║  ═══════════════════════════════════════════════════════════════════════════    ║
+║                                                                                ║
+║                           PRESENTATION LAYER                                   ║
+║                                                                                ║
+║  ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐             ║
+║  │                  │  │                  │  │                  │             ║
+║  │     GRAFANA      │  │   DEFECTDOJO     │  │   NEO4J BROWSER  │             ║
+║  │     Port 3000    │  │   UI Port 8080   │  │   Port 7474      │             ║
+║  │                  │  │                  │  │                  │             ║
+║  │  Queries Neo4j   │  │  Built-in UI     │  │  Visual graph    │             ║
+║  │  directly via    │  │                  │  │  explorer        │             ║
+║  │  Cypher          │  │  Shows:          │  │                  │             ║
+║  │                  │  │  • All findings  │  │  Shows:          │             ║
+║  │  Shows:          │  │  • By severity   │  │  • Asset graph   │             ║
+║  │  • Top risks     │  │  • By scanner    │  │  • Blast radius  │             ║
+║  │    (contextual)  │  │  • Lifecycle     │  │    paths         │             ║
+║  │  • Attack paths  │  │    status        │  │  • Attack paths  │             ║
+║  │  • Blind spots   │  │  • Evidence/     │  │  • Any custom    │             ║
+║  │  • Coverage %    │  │    notes         │  │    Cypher query  │             ║
+║  │  • Risk by team  │  │  • False pos     │  │                  │             ║
+║  │  • Score distrib │  │    tracking      │  │  Used for:       │             ║
+║  │  • Confidence    │  │  • Dedup status  │  │  • Investigation │             ║
+║  │                  │  │                  │  │  • Demo wow      │             ║
+║  │  Used for:       │  │  Used for:       │  │    moments       │             ║
+║  │  • Daily monitor │  │  • Vuln mgmt     │  │  • Ad-hoc        │             ║
+║  │  • Exec reports  │  │  • Audit trail   │  │    analysis      │             ║
+║  │                  │  │                  │  │                  │             ║
+║  └────────┬─────────┘  └────────┬─────────┘  └────────┬─────────┘             ║
+║           │                     │                     │                        ║
+║           └─────────────────────┼─────────────────────┘                        ║
+║                                 │                                              ║
+║                                 ▼                                              ║
+║                        ┌─────────────────┐                                     ║
+║                        │    SECURITY     │                                     ║
+║                        │    ENGINEER     │                                     ║
+║                        └─────────────────┘                                     ║
+║                                                                                ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                                                                              ║
+║                     DATA PIPELINE — 6 PHASES                                 ║
+║                     (runs via: python pipeline.py)                           ║
+║                                                                              ║
+║                                                                              ║
+║  PHASE 1                          PHASE 2                                    ║
+║  ASSET DISCOVERY                  SCAN + IMPORT                              ║
+║                                                                              ║
+║  AWS ─┐                           Neo4j ──▶ Orchestrator                     ║
+║       │  SDKs                              "what assets exist?"              ║
+║  GH ──┤──────▶ Cartography                        │                         ║
+║       │              │                    ┌────────┴────────┐                ║
+║  Az ──┘              │                    │                 │                ║
+║                      │ direct             ▼                 ▼                ║
+║                      │ write          Prowler            Trivy               ║
+║                      ▼                   │                  │                ║
+║                   NEO4J                  │ JSON              │ JSON           ║
+║                                          ▼                  ▼                ║
+║             now has:                  DefectDojo API import                   ║
+║             • asset nodes             (one call per scan file)               ║
+║             • relationships                   │                              ║
+║             • NO vulns yet                    ▼                              ║
+║                                          DEFECTDOJO                          ║
+║                                                                              ║
+║                                          now has:                            ║
+║                                          • parsed findings                   ║
+║                                          • deduplicated                      ║
+║                                          • normalized severity               ║
+║                                          • NOT linked to graph               ║
+║                                                                              ║
+║ ─────────────────────────────────────────────────────────────────────────    ║
+║                                                                              ║
+║  PHASE 3                          PHASE 4                                    ║
+║  BRIDGE                           ENRICHMENT                                 ║
+║                                                                              ║
+║  DefectDojo ──▶ Bridge             Neo4j ──▶ Enrichers                       ║
+║  (GET /findings/)    │             "what CVEs do we have?"                    ║
+║                      │                    │                                   ║
+║  For each finding:   │             ┌──────┴──────┐                           ║
+║  1. Read product     │             │             │                            ║
+║     name             │             ▼             ▼                            ║
+║  2. Parse convention │          CISA KEV      EPSS API                       ║
+║     "aws:account:X"  │          (cisa.gov)    (first.org)                    ║
+║  3. Find asset in    │             │             │                            ║
+║     Neo4j by ARN/ID  │             │ match       │ match                     ║
+║  4. Create Vuln node │             │ by CVE ID   │ by CVE ID                 ║
+║  5. Create edge      │             ▼             ▼                            ║
+║                      │                                                       ║
+║                      ▼          Write back to Neo4j:                         ║
+║                   NEO4J         • v.in_cisa_kev = true/false                 ║
+║                                 • v.actively_exploited                       ║
+║             now has:            • v.epss_score = 0.432                        ║
+║             • assets            • v.epss_percentile                          ║
+║             • vulns LINKED                                                   ║
+║             • :HAS_VULNERABILITY                                             ║
+║               edges                                                          ║
+║                                                                              ║
+║ ─────────────────────────────────────────────────────────────────────────    ║
+║                                                                              ║
+║  PHASE 5                          PHASE 6                                    ║
+║  RISK SCORING                     PRESENTATION                               ║
+║                                                                              ║
+║  Neo4j ──▶ Risk Engine             Neo4j ──▶ Grafana                         ║
+║                                             (Cypher queries                  ║
+║  For each asset─vuln pair:                   directly)                       ║
+║                                                                              ║
+║  ┌──────────────────────────┐   DefectDojo ──▶ DefectDojo UI                 ║
+║  │                          │                  (built-in)                     ║
+║  │  Factor 1: Base (15%)    │                                                ║
+║  │  read: vuln.cvss         │   Neo4j ──▶ Neo4j Browser                      ║
+║  │                          │             (graph visual)                      ║
+║  │  Factor 2: Exposure (25%)│                                                ║
+║  │  traverse: asset → SG    │                                                ║
+║  │  check: public IP?       │   Security Engineer sees:                      ║
+║  │  check: open SG?         │                                                ║
+║  │                          │   ┌────────────────────────────────────┐       ║
+║  │  Factor 3: Blast (25%)   │   │ "CVE-2024-28849 on i-0abc123     │       ║
+║  │  traverse: asset →       │   │  Risk Score: 87.3/100             │       ║
+║  │    IAM role → policy     │   │                                    │       ║
+║  │    → S3/RDS              │   │  WHY:                              │       ║
+║  │  count: reachable stores │   │  • Internet-facing (public IP)     │       ║
+║  │                          │   │  • Can reach customer-data S3      │       ║
+║  │  Factor 4: Exploit (20%) │   │  • Actively exploited (CISA KEV)   │       ║
+║  │  read: vuln.epss_score   │   │  • 43% exploit probability (EPSS) │       ║
+║  │  read: vuln.in_cisa_kev  │   │                                    │       ║
+║  │                          │   │  Confidence: 92%                   │       ║
+║  │  Factor 5: Data (15%)    │   │  Fix immediately."                 │       ║
+║  │  traverse: reachable     │   └────────────────────────────────────┘       ║
+║  │    data stores           │                                                ║
+║  │  check: name contains    │                                                ║
+║  │    'pii','customer',etc  │                                                ║
+║  │                          │                                                ║
+║  │  Confidence:             │                                                ║
+║  │  scanner coverage +      │                                                ║
+║  │  enrichment completeness │                                                ║
+║  │                          │                                                ║
+║  │  Score = weighted ×      │                                                ║
+║  │          confidence      │                                                ║
+║  └──────────────────────────┘                                                ║
+║                                                                              ║
+║  Writes back to Neo4j:                                                       ║
+║  • contextual_risk_score on edge                                             ║
+║  • factor breakdown on edge                                                  ║
+║  • confidence on edge                                                        ║
+║  • AttackPath nodes                                                          ║
+║  • BlindSpots summary node                                                   ║
+║                                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                                                                              ║
+║                     NEO4J GRAPH DATA MODEL                                   ║
+║                                                                              ║
+║                                                                              ║
+║     (:AWSAccount)                                                            ║
+║          │                                                                   ║
+║          │ :RESOURCE                                                         ║
+║          ▼                                                                   ║
+║     (:EC2Instance {                        (:GitHubOrganization)             ║
+║         id: "i-0abc123",                        │                            ║
+║         publicipaddress: "54.x.x.x",            │ :OWNER                    ║
+║         instancetype: "t3.medium",               ▼                           ║
+║         region: "us-east-1"               (:GitHubRepository {              ║
+║     })                                        fullname: "myco/app",         ║
+║      │           │                            language: "Python"            ║
+║      │           │                        })                                ║
+║      │ :MEMBER   │ :STS_ASSUMES                                            ║
+║      │ _OF_SG    │ _ROLE                                                   ║
+║      │           │                                                          ║
+║      ▼           ▼                                                          ║
+║  (:EC2Security  (:IAMRole {                                                 ║
+║   Group {          name: "prod-role"                                        ║
+║    id:"sg-xyz"  })                                                          ║
+║  })               │                                                         ║
+║    │              │ :POLICY                                                  ║
+║    │              ▼                                                          ║
+║    │           (:IAMPolicy)                                                  ║
+║    │              │                                                          ║
+║    │ :INGRESS     │ :ALLOWS_ACCESS                                          ║
+║    │ _RULE        │                                                         ║
+║    ▼              ▼                                                          ║
+║  (:IpRule {    (:S3Bucket {                                                 ║
+║   cidr:          name: "customer-data",                                     ║
+║   "0.0.0.0/0",   region: "us-east-1"                                       ║
+║   fromport: 443 })                                                          ║
+║  })                                                                          ║
+║                                                                              ║
+║                                                                              ║
+║  ── VULNERABILITY LAYER (added by Bridge) ──                                ║
+║                                                                              ║
+║                                                                              ║
+║  (:EC2Instance)─────[:HAS_VULNERABILITY {                                   ║
+║                         detected_at: datetime,                               ║
+║                         scanner: "prowler",                                  ║
+║                         match_by: "arn_filepath",                            ║
+║                         dojo_finding_id: 1234,                               ║
+║                                                                              ║
+║                         ── RISK SCORES (added by Risk Engine) ──             ║
+║                         contextual_risk_score: 87.3,                         ║
+║                         risk_base: 75.0,                                     ║
+║                         risk_exposure: 100.0,                                ║
+║                         risk_blast_radius: 80.0,                             ║
+║                         risk_exploitability: 72.1,                           ║
+║                         risk_sensitivity: 70.0,                              ║
+║                         risk_confidence: 0.92                                ║
+║                                                                              ║
+║                     }]──────▶(:Vulnerability {                               ║
+║                                  dojo_id: 1234,                              ║
+║                                  title: "Open SG...",                        ║
+║                                  severity: "Critical",                       ║
+║                                  cve_id: "CVE-2024-X",                      ║
+║                                  cvss: 7.5,                                  ║
+║                                  source: "defectdojo",                       ║
+║                                  type: "misconfiguration",                   ║
+║                                                                              ║
+║                                  ── ENRICHMENT (added by Enrichers) ──       ║
+║                                  in_cisa_kev: true,                          ║
+║                                  actively_exploited: true,                   ║
+║                                  epss_score: 0.432,                          ║
+║                                  epss_percentile: 0.912                      ║
+║                              })                                              ║
+║                                                                              ║
+║                                                                              ║
+║  ── METADATA NODES (added by Risk Engine) ──                                ║
+║                                                                              ║
+║  (:AttackPath {                     (:BlindSpots {                           ║
+║      id: "path-0",                      id: "current",                       ║
+║      entry_point: "i-0abc123",          total_assets: 342,                   ║
+║      vulnerability: "CVE-2024-X",       scanned_assets: 298,                ║
+║      target: "customer-data",           coverage_pct: 87.1,                  ║
+║      hops: 3,                           unscanned_count: 44,                ║
+║      path: "i-0abc → role → s3",       calculated_at: datetime              ║
+║      actively_exploited: true           })                                   ║
+║  })                                                                          ║
+║                                                                              ║
+║  (:PipelineMetadata {                                                        ║
+║      id: "bridge",                                                           ║
+║      last_run: datetime,                                                     ║
+║      matched: 138,                                                           ║
+║      orphaned: 9,                                                            ║
+║      match_rate: 93.9                                                        ║
+║  })                                                                          ║
+║                                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+╔══════════════════════════════════════════════════════════════════════════════╗
+║                                                                              ║
+║                    DOCKER COMPOSE SERVICES                                   ║
+║                                                                              ║
+║                                                                              ║
+║  ┌────────────────────────────────────────────────────────────────────────┐  ║
+║  │                        docker-compose.yml                              │  ║
+║  │                                                                        │  ║
+║  │  ┌──────────────┐                                                      │  ║
+║  │  │    NEO4J     │  Image: neo4j:5-community                           │  ║
+║  │  │              │  Ports: 7474 (browser), 7687 (bolt)                 │  ║
+║  │  │  graph DB    │  Volume: neo4j_data                                 │  ║
+║  │  │              │  RAM: ~1 GB                                          │  ║
+║  │  └──────────────┘                                                      │  ║
+║  │                                                                        │  ║
+║  │  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐                │  ║
+║  │  │ DEFECTDOJO   │  │  POSTGRES    │  │    REDIS     │                │  ║
+║  │  │              │  │              │  │              │                │  ║
+║  │  │  Django app  │  │  findings DB │  │  task queue  │                │  ║
+║  │  │  Port: 8080  │  │              │  │              │                │  ║
+║  │  │  RAM: ~1 GB  │  │  RAM: ~512MB │  │  RAM: ~128MB │                │  ║
+║  │  └──────────────┘  └──────────────┘  └──────────────┘                │  ║
+║  │                                                                        │  ║
+║  │  ┌──────────────┐                                                      │  ║
+║  │  │ DOJO CELERY  │  Image: same as defectdojo                          │  ║
+║  │  │              │  Async worker for scan imports                       │  ║
+║  │  │  worker      │  RAM: ~512MB                                        │  ║
+║  │  └──────────────┘                                                      │  ║
+║  │                                                                        │  ║
+║  │  ┌──────────────┐                                                      │  ║
+║  │  │   GRAFANA    │  Image: grafana/grafana:latest                      │  ║
+║  │  │              │  Port: 3000                                          │  ║
+║  │  │  dashboards  │  Plugin: neo4j-datasource                           │  ║
+║  │  │              │  RAM: ~256MB                                         │  ║
+║  │  └──────────────┘                                                      │  ║
+║  │                                                                        │  ║
+║  │  TOTAL: 6 containers, ~3.5 GB RAM                                     │  ║
+║  │                                                                        │  ║
+║  └────────────────────────────────────────────────────────────────────────┘  ║
+║                                                                              ║
+║                                                                              ║
+║  ┌────────────────────────────────────────────────────────────────────────┐  ║
+║  │                    RUNS ON HOST (not in Docker)                         │  ║
+║  │                                                                        │  ║
+║  │  Python virtual environment (venv)                                     │  ║
+║  │                                                                        │  ║
+║  │  ├── cartography        (pip install, runs on host)                   │  ║
+║  │  ├── prowler            (pip install, runs on host)                   │  ║
+║  │  ├── trivy              (binary, runs on host)                        │  ║
+║  │  │                                                                     │  ║
+║  │  └── engine/                                                           │  ║
+║  │      ├── pipeline.py         runs all steps in order                  │  ║
+║  │      ├── import_scans.py     invokes scanners + imports to Dojo       │  ║
+║  │      ├── bridge.py           Dojo findings → Neo4j                    │  ║
+║  │      ├── enrichers.py        KEV + EPSS → Neo4j                       │  ║
+║  │      └── risk_engine.py      graph traversal → risk scores            │  ║
+║  │                                                                        │  ║
+║  └────────────────────────────────────────────────────────────────────────┘  ║
+║                                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+    AWS / Azure / GCP / GitHub
+              │
+              │ cloud APIs (read-only)
+              ▼
+         CARTOGRAPHY ────── direct write ──────▶ NEO4J
+                                                  ▲  ▲  ▲
+              │                                   │  │  │
+              │ queries Neo4j for                  │  │  │
+              │ asset lists                        │  │  │
+              ▼                                   │  │  │
+         ORCHESTRATOR                             │  │  │
+              │                                   │  │  │
+              │ invokes                            │  │  │
+              ▼                                   │  │  │
+     PROWLER + TRIVY                              │  │  │
+              │                                   │  │  │
+              │ JSON scan output                  │  │  │
+              ▼                                   │  │  │
+         DEFECTDOJO ◀── import API                │  │  │
+         (parse, dedup, normalize)                │  │  │
+              │                                   │  │  │
+              │ GET /findings/ API                │  │  │
+              ▼                                   │  │  │
+           BRIDGE ──── match + write ─────────────┘  │  │
+                                                     │  │
+    CISA KEV + EPSS ──▶ ENRICHERS ── write ──────────┘  │
+                                                        │
+                        RISK ENGINE ── read graph ──────┘
+                        (traverse, score, write back)
+                              │
+                              │ risk scores in Neo4j
+                              ▼
+                 GRAFANA ◀── queries Neo4j
+                 DEFECTDOJO UI
+                 NEO4J BROWSER
+                              │
+                              ▼
+                      SECURITY ENGINEER
+
+╔═══════════════════════════════════════════════════╦══════════════════════════╗
+║ Challenge Question                                ║ Answered By              ║
+╠═══════════════════════════════════════════════════╬══════════════════════════╣
+║                                                   ║                          ║
+║ "What assets exist in our environment?"           ║ Cartography → Neo4j      ║
+║                                                   ║ Grafana coverage panel   ║
+║                                                   ║                          ║
+║ "What vulnerabilities are present, and where?"    ║ DefectDojo (all vulns)   ║
+║                                                   ║ Bridge (links to graph)  ║
+║                                                   ║                          ║
+║ "Which vulnerabilities are actually risky         ║ Risk Engine              ║
+║  in context?"                                     ║ (graph traversal +       ║
+║                                                   ║  weighted scoring)       ║
+║                                                   ║                          ║
+║ "What evidence supports these findings?"          ║ DefectDojo (raw scan     ║
+║                                                   ║ data + notes + audit)    ║
+║                                                   ║ Neo4j (match_by field)   ║
+║                                                   ║                          ║
+║ "Who owns the risk, and what are the              ║ Graph: asset tags,       ║
+║  trade-offs?"                                     ║ GitHub team ownership    ║
+║                                                   ║ Risk factor breakdown    ║
+║                                                   ║                          ║
+║ "How confident are we in this data?"              ║ Confidence score         ║
+║                                                   ║ BlindSpots node          ║
+║                                                   ║ Coverage percentage      ║
+║                                                   ║ Orphan finding count     ║
+║                                                   ║                          ║
+╚═══════════════════════════════════════════════════╩══════════════════════════╝
+
+
+Cartography discovers assets.
+Prowler + Trivy find vulnerabilities.
+DefectDojo normalizes and deduplicates.
+Bridge connects findings to the asset graph.
+Enrichers add real-world exploit intelligence.
+Risk Engine traverses the graph to score contextual risk.
+Grafana + DefectDojo UI + Neo4j Browser present it all.
+~680 lines of custom Python. Everything else is proven open source.
